@@ -31,7 +31,7 @@ Controls fade out after 3 seconds without mouse movement. Saved boards live in t
 
 ## Screen saver
 
-Add `?saver` to the address (for example `index.html?saver`) for a hands-off version: no controls or input, and every 150 generations a few random patches of cells are sprinkled on the paper.
+Add `?saver` to the address (for example `index.html?saver`) for a hands-off version: loose art mode, no controls or input, and every 150 generations a few random patches of cells are sprinkled on the paper.
 
 On macOS it can run as a screen saver with [WebViewScreenSaver](https://github.com/liquidx/webviewscreensaver):
 

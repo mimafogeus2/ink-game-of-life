@@ -435,5 +435,6 @@ function drawPatternGhost() {
 }
 
 layout();
+if (SAVER_MODE) ink.artMode = true;
 seedRandom(state.ages, 0.18);
 requestAnimationFrame(frame);
