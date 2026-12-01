@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ink Game of Life</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas id="board" role="img" aria-label="Game of Life board painted in ink"></canvas>
+
+    <div id="controls" class="controls">
+      <div class="status" aria-live="off"></div>
+      <div class="seals" role="toolbar" aria-label="Controls"></div>
+    </div>
+
+    <div id="menu" class="scroll" hidden></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <!-- Roughens the edges of the seal stamps, like an imperfect press of red paste. -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <filter id="seal-rough">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" />
+        <feDisplacementMap in="SourceGraphic" scale="2.2" />
+      </filter>
+    </svg>
+
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>

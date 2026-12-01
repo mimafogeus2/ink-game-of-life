@@ -1,0 +1,19 @@
+{
+  "name": "ink-game-of-life",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Conway's Game of Life painted in East Asian ink",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node --test",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.1"
+  }
+}

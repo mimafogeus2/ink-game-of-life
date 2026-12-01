@@ -1,0 +1,360 @@
+// Renders living cells as ink blots and dead cells as stains soaking into the paper.
+//
+// How the blot look works: every frame the cells are drawn as plain squares into a
+// small "field" (FIELD_PX pixels per cell), blurred, and then cut back to a sharp
+// edge at a threshold. Blur + threshold merges neighbors into one blot with rounded
+// corners and filled inner corners (like metaballs). The threshold is nudged by
+// paper noise, so edges wobble the same way in the same spot every time.
+// The blur is done here (not with ctx.filter) so it can wrap around the edges like
+// the game does, and so it works the same in every browser.
+// Stains are soft anyway, so they get their own field at a lower resolution.
+
+import { resizeGrid } from "./life.js";
+import { createFieldNoise } from "./paper.js";
+
+// Field pixels per cell. Large windows get a slightly coarser field to stay smooth.
+const FIELD_PX = 10;
+const LARGE_FIELD_PX = 8;
+const LARGE_BOARD_CELLS = 12000;
+const STAIN_PX = 4;
+const BIRTH_SECONDS = 0.3; // shortened at high speeds, see update()
+const FRESH_STAIN_SECONDS = 0.35; // how fast a dead blot sinks into the paper
+const STAIN_SECONDS = 25; // how long the faint stain stays
+const STAIN_LEVEL = 0.2; // stain strength left behind by the darkest ink
+const NEWBORN_TONE = 0.35;
+const FULL_TONE_AGE = 5;
+
+const MODES = {
+  // Clearly squares, but alive.
+  normal: {
+    coverBlur: 2,
+    stainBlur: 1,
+    threshold: 0.5,
+    wobble: 0.16,
+    feather: 0.25,
+    featherAmount: 0.5,
+    jitter: 0,
+  },
+  // Looser, more organic blots.
+  art: {
+    coverBlur: 3,
+    stainBlur: 2,
+    threshold: 0.4,
+    wobble: 0.24,
+    feather: 0.32,
+    featherAmount: 0.6,
+    jitter: 2.6,
+  },
+};
+
+const THIN_INK = [72, 80, 96]; // thin ink has a cool blue-grey tint
+const DENSE_INK = [14, 14, 18];
+
+export class InkLayer {
+  constructor(cols, rows) {
+    this.cols = 0;
+    this.rows = 0;
+    this.artMode = false;
+    this.clearSecondsLeft = 0;
+    this.inkField = new Field();
+    this.stainField = new Field();
+    this.resize(cols, rows);
+  }
+
+  resize(cols, rows) {
+    const keep = (values, Type) =>
+      values ? resizeGrid(values, this.cols, this.rows, cols, rows) : new Type(cols * rows);
+    this.grow = keep(this.grow, Float32Array); // birth animation, 0..1
+    this.tone = keep(this.tone, Float32Array); // displayed darkness, 0..1
+    this.wasAlive = keep(this.wasAlive, Uint8Array);
+    this.stainFresh = keep(this.stainFresh, Float32Array); // just died, fades in ~1s
+    this.stainBase = keep(this.stainBase, Float32Array); // faint stain, fades in ~25s
+    this.jitter = Float32Array.from({ length: cols * rows * 3 }, () => Math.random() * 2 - 1);
+    this.cols = cols;
+    this.rows = rows;
+    this.inkField.resize(cols, rows, cols * rows > LARGE_BOARD_CELLS ? LARGE_FIELD_PX : FIELD_PX);
+    this.stainField.resize(cols, rows, STAIN_PX);
+    this.toneSum = new Float32Array(this.inkField.values.length);
+    this.noise = createFieldNoise(this.inkField.width, this.inkField.height);
+    this.stainNoise = createFieldNoise(this.stainField.width, this.stainField.height).wobble;
+  }
+
+  // Makes every stain sink away within `seconds` (used by Clear).
+  fadeAll(seconds) {
+    this.clearSecondsLeft = seconds;
+  }
+
+  // Current stain strengths as bytes, for saving.
+  stainBytes() {
+    return Uint8Array.from(this.stainBase, (base, i) =>
+      Math.round(Math.min(1, base + this.stainFresh[i]) * 255),
+    );
+  }
+
+  // Replaces all ink with the given stains; living cells will be born fresh.
+  restore(stainBytes) {
+    this.stainBase = Float32Array.from(stainBytes, (value) => value / 255);
+    this.stainFresh.fill(0);
+    this.grow.fill(0);
+    this.wasAlive.fill(0);
+  }
+
+  // Advances the animations by dt seconds and reacts to births and deaths in `ages`.
+  // generationSeconds is the time between generations; births must finish within it.
+  update(ages, dt, generationSeconds) {
+    const clearing = this.clearSecondsLeft > 0;
+    this.clearSecondsLeft = Math.max(0, this.clearSecondsLeft - dt);
+    const birthSeconds = Math.min(BIRTH_SECONDS, generationSeconds * 0.6);
+    const freshFade = Math.exp(-dt / (clearing ? 0.2 : FRESH_STAIN_SECONDS));
+    const baseFade =
+      dt * (clearing ? 1 / Math.max(0.1, this.clearSecondsLeft) : STAIN_LEVEL / STAIN_SECONDS);
+    const toneEase = 1 - Math.exp(-dt / 0.25);
+
+    for (let i = 0; i < ages.length; i++) {
+      const alive = ages[i] > 0;
+      if (alive && !this.wasAlive[i]) {
+        this.grow[i] = 0;
+        this.tone[i] = NEWBORN_TONE;
+      } else if (!alive && this.wasAlive[i]) {
+        // The blot sinks into the paper and leaves a stain.
+        this.stainFresh[i] = Math.max(this.stainFresh[i], this.tone[i] * (1 - STAIN_LEVEL));
+        this.stainBase[i] = Math.max(this.stainBase[i], this.tone[i] * STAIN_LEVEL);
+        this.grow[i] = 0;
+      }
+      this.wasAlive[i] = alive ? 1 : 0;
+
+      if (alive) {
+        this.grow[i] = Math.min(1, this.grow[i] + dt / birthSeconds);
+        const target =
+          NEWBORN_TONE +
+          ((1 - NEWBORN_TONE) * Math.min(ages[i] - 1, FULL_TONE_AGE - 1)) / (FULL_TONE_AGE - 1);
+        this.tone[i] += (target - this.tone[i]) * toneEase;
+      }
+      this.stainFresh[i] *= freshFade;
+      if (this.stainFresh[i] < 0.002) this.stainFresh[i] = 0;
+      this.stainBase[i] = Math.max(0, this.stainBase[i] - baseFade);
+    }
+  }
+
+  // Paints the current ink into the field canvases.
+  render() {
+    const mode = this.artMode ? MODES.art : MODES.normal;
+    this.rasterize(mode);
+    this.inkField.findRanges(mode.coverBlur * 3);
+    this.inkField.blur(this.inkField.values, mode.coverBlur, 3);
+    this.inkField.blur(this.toneSum, mode.coverBlur, 1);
+    this.stainField.findRanges(mode.stainBlur * 2);
+    this.stainField.blur(this.stainField.values, mode.stainBlur, 2);
+    this.composeInk(mode);
+    this.composeStains();
+  }
+
+  draw(ctx, x, y, width, height) {
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply"; // paper texture shows through the ink
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(this.stainField.canvas, x, y, width, height);
+    ctx.drawImage(this.inkField.canvas, x, y, width, height);
+    ctx.restore();
+  }
+
+  rasterize(mode) {
+    const ink = this.inkField;
+    const stains = this.stainField;
+    const cellPx = ink.pixelsPerCell;
+    const jitter = (mode.jitter * cellPx) / FIELD_PX;
+    ink.clear();
+    this.toneSum.fill(0);
+    stains.clear();
+    for (let cy = 0; cy < this.rows; cy++) {
+      for (let cx = 0; cx < this.cols; cx++) {
+        const i = cy * this.cols + cx;
+        const stain = this.stainBase[i] + this.stainFresh[i];
+        if (stain > 0.003) {
+          stains.fillSquare(null, cx * STAIN_PX, cy * STAIN_PX, STAIN_PX, stain, 0);
+        }
+        if (this.grow[i] > 0) {
+          // As the value rises past the threshold, the blot spreads out from the
+          // center of the cell, like ink soaking outward from the brush tip.
+          const spread = 1 - (1 - this.grow[i]) ** 2;
+          const size = cellPx * (1 + this.jitter[i * 3 + 2] * jitter * 0.05);
+          const left = cx * cellPx + (cellPx - size) / 2 + this.jitter[i * 3] * jitter;
+          const top = cy * cellPx + (cellPx - size) / 2 + this.jitter[i * 3 + 1] * jitter;
+          ink.fillSquare(this.toneSum, left, top, size, 0.55 + 0.45 * spread, this.tone[i]);
+        }
+      }
+    }
+  }
+
+  composeInk(mode) {
+    const { wobble, fiber, grain } = this.noise;
+    const cover = this.inkField.values;
+    const data = this.inkField.image.data;
+    for (let i = 0, j = 0; i < cover.length; i++, j += 4) {
+      const coverage = cover[i];
+      if (coverage < 0.01) {
+        data[j + 3] = 0;
+        continue;
+      }
+      const threshold = mode.threshold + wobble[i] * mode.wobble;
+      const edge = smoothstep(threshold - 0.05, threshold + 0.05, coverage);
+      const feather =
+        smoothstep(threshold - mode.feather, threshold, coverage) * fiber[i] * mode.featherAmount;
+      // Ink pools and dries darker just inside the edge.
+      const rim = edge * (1 - smoothstep(threshold + 0.02, threshold + 0.3, coverage));
+      const tone = Math.min(1, this.toneSum[i] / coverage);
+      let alpha = Math.max(edge, feather) * (0.62 + 0.38 * tone) * (0.94 + 0.06 * grain[i]);
+      alpha = Math.min(1, alpha + rim * 0.18 * tone);
+      setInkPixel(data, j, alpha);
+    }
+    this.inkField.ctx.putImageData(this.inkField.image, 0, 0);
+  }
+
+  composeStains() {
+    const stain = this.stainField.values;
+    const data = this.stainField.image.data;
+    for (let i = 0, j = 0; i < stain.length; i++, j += 4) {
+      // Uneven absorption gives the stain a mottled, watery look.
+      setInkPixel(data, j, Math.min(1, stain[i]) * (0.6 + 0.3 * this.stainNoise[i]));
+    }
+    this.stainField.ctx.putImageData(this.stainField.image, 0, 0);
+  }
+}
+
+// Dense ink is near-black; thin ink has a cool blue-grey tint.
+function setInkPixel(data, j, alpha) {
+  if (alpha < 0.004) {
+    data[j + 3] = 0;
+    return;
+  }
+  data[j] = THIN_INK[0] + (DENSE_INK[0] - THIN_INK[0]) * alpha;
+  data[j + 1] = THIN_INK[1] + (DENSE_INK[1] - THIN_INK[1]) * alpha;
+  data[j + 2] = THIN_INK[2] + (DENSE_INK[2] - THIN_INK[2]) * alpha;
+  data[j + 3] = alpha * 255;
+}
+
+// A grid of float values at `pixelsPerCell`, with a canvas to show it.
+// It remembers which rows of cells have ink, so blurring can skip empty paper.
+class Field {
+  constructor() {
+    this.canvas = document.createElement("canvas");
+    this.ctx = this.canvas.getContext("2d");
+  }
+
+  resize(cols, rows, pixelsPerCell) {
+    this.pixelsPerCell = pixelsPerCell;
+    this.rows = rows;
+    this.width = cols * pixelsPerCell;
+    this.height = rows * pixelsPerCell;
+    this.values = new Float32Array(this.width * this.height);
+    this.scratch = new Float32Array(this.width * this.height);
+    this.inkedRows = new Uint8Array(rows);
+    this.ranges = [];
+    this.canvas.width = this.width;
+    this.canvas.height = this.height;
+    this.image = this.ctx.createImageData(this.width, this.height);
+  }
+
+  clear() {
+    this.values.fill(0);
+    this.inkedRows.fill(0);
+  }
+
+  // Sets a square to `value` (keeping anything stronger), wrapping at the edges.
+  // When `tones` is given, the square's tone is written there too.
+  fillSquare(tones, left, top, size, value, tone) {
+    const x0 = Math.round(left);
+    const y0 = Math.round(top);
+    const x1 = Math.round(left + size);
+    const y1 = Math.round(top + size);
+    for (let y = y0; y < y1; y++) {
+      const wrappedY = ((y % this.height) + this.height) % this.height;
+      this.inkedRows[Math.floor(wrappedY / this.pixelsPerCell)] = 1;
+      const row = wrappedY * this.width;
+      for (let x = x0; x < x1; x++) {
+        const i = row + (((x % this.width) + this.width) % this.width);
+        if (value > this.values[i]) this.values[i] = value;
+        if (tones && tone * value > tones[i]) tones[i] = tone * value;
+      }
+    }
+  }
+
+  // Finds the bands of pixel rows that ink can reach after blurring by `reach` pixels.
+  // Everything outside them stays empty paper and is skipped.
+  findRanges(reach) {
+    const margin = Math.ceil(reach / this.pixelsPerCell) + 1;
+    const near = new Uint8Array(this.rows);
+    for (let row = 0; row < this.rows; row++) {
+      if (!this.inkedRows[row]) continue;
+      for (let k = -margin; k <= margin; k++) near[(row + k + this.rows) % this.rows] = 1;
+    }
+    this.ranges = [];
+    for (let row = 0; row < this.rows; row++) {
+      if (!near[row]) continue;
+      const start = row;
+      while (row < this.rows && near[row]) row++;
+      this.ranges.push([start * this.pixelsPerCell, row * this.pixelsPerCell]);
+    }
+  }
+
+  // Repeated box blurs approximate a Gaussian blur. Wraps around the edges.
+  blur(values, radius, passes) {
+    this.scratch.fill(0);
+    for (let pass = 0; pass < passes; pass++) {
+      for (const [y0, y1] of this.ranges) {
+        blurRows(values, this.scratch, this.width, y0, y1, radius);
+      }
+      for (const [y0, y1] of this.ranges) {
+        blurColumns(this.scratch, values, this.width, this.height, y0, y1, radius);
+      }
+    }
+  }
+}
+
+function blurRows(source, target, width, y0, y1, radius) {
+  const scale = 1 / (radius * 2 + 1);
+  for (let y = y0; y < y1; y++) {
+    const row = y * width;
+    let sum = 0;
+    for (let k = -radius; k <= radius; k++) sum += source[row + ((k + width) % width)];
+    for (let x = 0; x < width; x++) {
+      target[row + x] = sum * scale;
+      let add = x + radius + 1;
+      if (add >= width) add -= width;
+      let remove = x - radius;
+      if (remove < 0) remove += width;
+      sum += source[row + add] - source[row + remove];
+    }
+  }
+}
+
+// Walks the rows y0..y1 in order, keeping one running sum per column. This is the
+// same blur as blurRows turned sideways, but reads memory in order, which is
+// several times faster than walking down each column.
+function blurColumns(source, target, width, height, y0, y1, radius) {
+  const scale = 1 / (radius * 2 + 1);
+  const sums = new Float32Array(width);
+  for (let k = -radius; k <= radius; k++) {
+    const row = ((((y0 + k) % height) + height) % height) * width;
+    for (let x = 0; x < width; x++) sums[x] += source[row + x];
+  }
+  for (let y = y0; y < y1; y++) {
+    const row = y * width;
+    let add = y + radius + 1;
+    if (add >= height) add -= height;
+    let remove = y - radius;
+    if (remove < 0) remove += height;
+    const addRow = add * width;
+    const removeRow = remove * width;
+    for (let x = 0; x < width; x++) {
+      target[row + x] = sums[x] * scale;
+      sums[x] += source[addRow + x] - source[removeRow + x];
+    }
+  }
+}
+
+function smoothstep(edge0, edge1, x) {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}

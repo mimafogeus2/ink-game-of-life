@@ -1,0 +1,272 @@
+:root {
+  --paper: #eee4cd;
+  --ink: #16161b;
+  --seal: #a92c22;
+  --seal-dark: #7c2219;
+  --seal-text: #f6eee0;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+#board {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+/* Screen saver mode: just the painting. */
+.saver #board {
+  pointer-events: none;
+  cursor: none;
+}
+
+.saver .controls,
+.saver .scroll,
+.saver .toast {
+  display: none;
+}
+
+/* Controls ---------------------------------------------------------------- */
+
+.controls {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  transition: opacity 0.8s ease;
+}
+
+.idle .controls {
+  opacity: 0;
+}
+
+.idle .controls .seal {
+  pointer-events: none;
+}
+
+.status {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: rgba(22, 22, 27, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.seals {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 12px;
+}
+
+.seal {
+  pointer-events: auto;
+  width: 42px;
+  height: 42px;
+  padding: 7px;
+  border: none;
+  border-radius: 5px 8px 6px 9px;
+  background: var(--seal);
+  color: var(--seal-text);
+  /* The inner line of a carved seal. */
+  box-shadow:
+    inset 0 0 0 2px var(--seal),
+    inset 0 0 0 3.5px rgba(246, 238, 224, 0.7);
+  opacity: 0.95;
+  mix-blend-mode: multiply;
+  filter: url(#seal-rough);
+  transform: rotate(var(--tilt, 0deg));
+  cursor: pointer;
+  transition:
+    transform 0.15s ease,
+    background 0.15s ease;
+}
+
+.seal svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.seal:hover {
+  transform: rotate(var(--tilt, 0deg)) translateY(-2px);
+}
+
+.seal:active {
+  transform: rotate(var(--tilt, 0deg)) translateY(1px) scale(0.96);
+}
+
+.seal[aria-pressed="true"] {
+  background: var(--seal-dark);
+  box-shadow:
+    inset 0 0 0 2px var(--seal-dark),
+    inset 0 0 0 3.5px rgba(246, 238, 224, 0.9);
+}
+
+.seal:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* Menus, styled as a hanging scroll --------------------------------------- */
+
+.scroll {
+  position: fixed;
+  left: 50%;
+  bottom: 110px;
+  transform: translateX(-50%);
+  width: min(340px, calc(100vw - 32px));
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+  padding: 16px 18px;
+  background: #f6efde;
+  border-top: 7px solid #4a3324;
+  border-bottom: 7px solid #4a3324;
+  border-radius: 3px;
+  box-shadow: 0 10px 30px rgba(60, 40, 20, 0.25);
+}
+
+.scroll h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: normal;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(22, 22, 27, 0.6);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: rgba(22, 22, 27, 0.07);
+  outline: none;
+}
+
+.preview {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  fill: var(--ink);
+}
+
+.save-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.save-row img {
+  width: 72px;
+  flex: none;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(22, 22, 27, 0.12);
+}
+
+.save-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.save-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.save-text small {
+  font-size: 12px;
+  color: rgba(22, 22, 27, 0.55);
+}
+
+.delete {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: rgba(22, 22, 27, 0.5);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.delete:hover,
+.delete:focus-visible {
+  color: var(--seal);
+  background: rgba(176, 58, 46, 0.1);
+  outline: none;
+}
+
+.empty {
+  margin: 4px 0;
+  color: rgba(22, 22, 27, 0.65);
+}
+
+/* Messages ---------------------------------------------------------------- */
+
+.toast {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  background: rgba(246, 239, 222, 0.92);
+  border-radius: 3px;
+  font-size: 15px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+.toast.visible {
+  opacity: 1;
+}
+
+.toast.error {
+  color: var(--seal-dark);
+  box-shadow: 0 0 0 1px rgba(176, 58, 46, 0.4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .controls,
+  .seal,
+  .toast {
+    transition: none;
+  }
+}
