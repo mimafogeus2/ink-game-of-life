@@ -9,7 +9,7 @@
 // the game does, and so it works the same in every browser.
 // Stains are soft anyway, so they get their own field at a lower resolution.
 
-import { resizeGrid } from "./life.js";
+import { resizeGrid, wrapIndex } from "./life.js";
 import { createFieldNoise } from "./paper.js";
 
 // Field pixels per cell. Large windows get a slightly coarser field to stay smooth.
@@ -23,6 +23,9 @@ const STAIN_SECONDS = 25; // how long the faint stain stays
 const STAIN_LEVEL = 0.2; // stain strength left behind by the darkest ink
 const NEWBORN_TONE = 0.35;
 const FULL_TONE_AGE = 5;
+const DEATH_SECONDS = 0.45; // dying ink shrinks away or is reabsorbed
+const DYING_REACH = 0.8; // how far, in cells, dying ink runs toward the living neighbors
+const STROKE_STEPS = 4; // squares along a flowing stroke
 
 const MODES = {
   // Clearly squares, but alive.
@@ -69,6 +72,9 @@ export class InkLayer {
     this.wasAlive = keep(this.wasAlive, Uint8Array);
     this.stainFresh = keep(this.stainFresh, Float32Array); // just died, fades in ~1s
     this.stainBase = keep(this.stainBase, Float32Array); // faint stain, fades in ~25s
+    this.fade = keep(this.fade, Float32Array); // dying ink still flowing away, 1..0
+    this.flowX = keep(this.flowX, Float32Array); // where the flow goes, in cells
+    this.flowY = keep(this.flowY, Float32Array);
     this.jitter = Float32Array.from({ length: cols * rows * 3 }, () => Math.random() * 2 - 1);
     this.cols = cols;
     this.rows = rows;
@@ -96,6 +102,7 @@ export class InkLayer {
     this.stainBase = Float32Array.from(stainBytes, (value) => value / 255);
     this.stainFresh.fill(0);
     this.grow.fill(0);
+    this.fade.fill(0);
     this.wasAlive.fill(0);
   }
 
@@ -109,6 +116,7 @@ export class InkLayer {
     const baseFade =
       dt * (clearing ? 1 / Math.max(0.1, this.clearSecondsLeft) : STAIN_LEVEL / STAIN_SECONDS);
     const toneEase = 1 - Math.exp(-dt / 0.25);
+    this.findFlows(ages);
 
     for (let i = 0; i < ages.length; i++) {
       const alive = ages[i] > 0;
@@ -130,10 +138,51 @@ export class InkLayer {
           ((1 - NEWBORN_TONE) * Math.min(ages[i] - 1, FULL_TONE_AGE - 1)) / (FULL_TONE_AGE - 1);
         this.tone[i] += (target - this.tone[i]) * toneEase;
       }
+      if (!alive) this.fade[i] = Math.max(0, this.fade[i] - dt / DEATH_SECONDS);
       this.stainFresh[i] *= freshFade;
       if (this.stainFresh[i] < 0.002) this.stainFresh[i] = 0;
       this.stainBase[i] = Math.max(0, this.stainBase[i] - baseFade);
     }
+  }
+
+  // Ink seems to move: a newborn's ink flows in from its three parents, and a dying
+  // cell next to living cells (newborn or not) is reabsorbed into them as it fades,
+  // and a lone dying cell shrinks into the paper. This records where each
+  // change flows, before update() overwrites wasAlive.
+  findFlows(ages) {
+    for (let i = 0; i < ages.length; i++) {
+      const alive = ages[i] > 0;
+      if (alive === Boolean(this.wasAlive[i])) continue;
+      // Births come from living parents; deaths go to the neighbors that live on.
+      // Neighbors all around pull evenly, so the ink shrinks in place into them.
+      const flow = alive
+        ? this.neighborOffset(i, (j) => this.wasAlive[j])
+        : this.neighborOffset(i, (j) => ages[j] > 0);
+      const flows = alive ? flow.count === 3 : flow.count > 0; // painted cells just appear
+      const reach = alive ? 1 : DYING_REACH;
+      this.flowX[i] = flows ? flow.x * reach : 0;
+      this.flowY[i] = flows ? flow.y * reach : 0;
+      this.fade[i] = alive ? 0 : 1; // with no flow, the ink shrinks into the paper
+    }
+  }
+
+  // Average offset, in cells, from cell i to its neighbors that pass `test`.
+  neighborOffset(i, test) {
+    const cx = i % this.cols;
+    const cy = Math.floor(i / this.cols);
+    let x = 0;
+    let y = 0;
+    let count = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if ((dx || dy) && test(wrapIndex(cx + dx, cy + dy, this.cols, this.rows))) {
+          x += dx;
+          y += dy;
+          count++;
+        }
+      }
+    }
+    return { x: count ? x / count : 0, y: count ? y / count : 0, count };
   }
 
   // Paints the current ink into the field canvases.
@@ -174,14 +223,45 @@ export class InkLayer {
         if (stain > 0.003) {
           stains.fillSquare(null, cx * STAIN_PX, cy * STAIN_PX, STAIN_PX, stain, 0);
         }
+        if (this.grow[i] === 0 && this.fade[i] === 0) continue;
+        const size = cellPx * (1 + this.jitter[i * 3 + 2] * jitter * 0.05);
+        const left = cx * cellPx + (cellPx - size) / 2 + this.jitter[i * 3] * jitter;
+        const top = cy * cellPx + (cellPx - size) / 2 + this.jitter[i * 3 + 1] * jitter;
+        const flowX = this.flowX[i] * cellPx;
+        const flowY = this.flowY[i] * cellPx;
         if (this.grow[i] > 0) {
           // As the value rises past the threshold, the blot spreads out from the
-          // center of the cell, like ink soaking outward from the brush tip.
-          const spread = 1 - (1 - this.grow[i]) ** 2;
-          const size = cellPx * (1 + this.jitter[i * 3 + 2] * jitter * 0.05);
-          const left = cx * cellPx + (cellPx - size) / 2 + this.jitter[i * 3] * jitter;
-          const top = cy * cellPx + (cellPx - size) / 2 + this.jitter[i * 3 + 1] * jitter;
-          ink.fillSquare(this.toneSum, left, top, size, 0.55 + 0.45 * spread, this.tone[i]);
+          // center of the cell, like ink soaking outward from the brush tip. Its
+          // head runs in from the parents and the tail catches up.
+          const g = this.grow[i];
+          const spread = 1 - (1 - g) ** 2;
+          const head = 1 - spread;
+          const tail = 1 - g * g;
+          ink.stroke(
+            this.toneSum,
+            left + flowX * tail,
+            top + flowY * tail,
+            left + flowX * head,
+            top + flowY * head,
+            size,
+            0.55 + 0.45 * spread,
+            this.tone[i],
+          );
+        } else {
+          // Dying ink is drawn into its living neighbors and thins out on the way.
+          const f = this.fade[i];
+          const head = 1 - f * f;
+          const tail = (1 - f) ** 2;
+          ink.stroke(
+            this.toneSum,
+            left + flowX * tail,
+            top + flowY * tail,
+            left + flowX * head,
+            top + flowY * head,
+            size * (0.5 + 0.5 * f),
+            0.3 + 0.6 * f,
+            this.tone[i],
+          );
         }
       }
     }
@@ -277,6 +357,18 @@ class Field {
         if (value > this.values[i]) this.values[i] = value;
         if (tones && tone * value > tones[i]) tones[i] = tone * value;
       }
+    }
+  }
+
+  // A tapering line of squares from the tail (thin) to the head (full size).
+  stroke(tones, tailX, tailY, headX, headY, size, value, tone) {
+    const steps = Math.abs(headX - tailX) + Math.abs(headY - tailY) < 1 ? 0 : STROKE_STEPS;
+    for (let k = 0; k <= steps; k++) {
+      const t = steps ? k / steps : 1;
+      const s = size * (0.55 + 0.45 * t);
+      const x = tailX + (headX - tailX) * t + (size - s) / 2;
+      const y = tailY + (headY - tailY) * t + (size - s) / 2;
+      this.fillSquare(tones, x, y, s, value * (0.8 + 0.2 * t), tone);
     }
   }
 

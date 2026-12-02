@@ -23,6 +23,9 @@ private enum Look {
   static let stainLevel: Float = 0.2  // stain strength left behind by the darkest ink
   static let newbornTone: Float = 0.35
   static let fullToneAge = 5
+  static let deathSeconds: Float = 0.45  // dying ink shrinks away or is reabsorbed
+  static let dyingReach: Float = 0.8  // cells dying ink runs toward living neighbors
+  static let strokeSteps = 4  // squares along a flowing stroke
 
   static let coverBlur = 3
   static let stainBlur = 2
@@ -44,6 +47,9 @@ final class InkRenderer {
   private var wasAlive: [Bool]
   private var stainFresh: [Float]  // just died, fades in about a second
   private var stainBase: [Float]  // faint stain, fades in about 25 seconds
+  private var fade: [Float]  // dying ink still flowing away, 1...0
+  private var flowX: [Float]  // where the flow goes, in cells
+  private var flowY: [Float]
   private var jitter: [Float]  // three random numbers per cell: x, y and size
   private let inkField: Field
   private let stainField: Field
@@ -59,6 +65,9 @@ final class InkRenderer {
     wasAlive = [Bool](repeating: false, count: cells)
     stainFresh = [Float](repeating: 0, count: cells)
     stainBase = [Float](repeating: 0, count: cells)
+    fade = [Float](repeating: 0, count: cells)
+    flowX = [Float](repeating: 0, count: cells)
+    flowY = [Float](repeating: 0, count: cells)
     jitter = (0..<cells * 3).map { _ in random.unit() * 2 - 1 }
     let inkPixels = cells > Look.largeBoardCells ? Look.largeBoardPixelsPerCell : Look.pixelsPerCell
     inkField = Field(cols: cols, rows: rows, pixelsPerCell: inkPixels, withTones: true)
@@ -77,6 +86,7 @@ final class InkRenderer {
     let freshFade = exp(-dt / Look.freshStainSeconds)
     let baseFade = dt * Look.stainLevel / Look.stainSeconds
     let toneEase = 1 - exp(-dt / 0.25)
+    findFlows(ages: ages)
 
     for i in ages.indices {
       let alive = ages[i] > 0
@@ -97,10 +107,56 @@ final class InkRenderer {
         let target = Look.newbornTone + (1 - Look.newbornTone) * age / Float(Look.fullToneAge - 1)
         tone[i] += (target - tone[i]) * toneEase
       }
+      if !alive { fade[i] = max(0, fade[i] - dt / Look.deathSeconds) }
       stainFresh[i] *= freshFade
       if stainFresh[i] < 0.002 { stainFresh[i] = 0 }
       stainBase[i] = max(0, stainBase[i] - baseFade)
     }
+  }
+
+  /// Ink seems to move: a newborn's ink flows in from its three parents, a dying cell
+  /// next to living cells (newborn or not) is reabsorbed into them as it fades, and a
+  /// lone dying cell shrinks into the paper. This records where each change flows,
+  /// before update() overwrites wasAlive.
+  private func findFlows(ages: [UInt16]) {
+    for i in ages.indices {
+      let alive = ages[i] > 0
+      if alive == wasAlive[i] { continue }
+      // Births come from living parents; deaths go to the neighbors that live on.
+      // Neighbors all around pull evenly, so the ink shrinks in place into them.
+      let flow =
+        alive
+        ? neighborOffset(i) { wasAlive[$0] }
+        : neighborOffset(i) { ages[$0] > 0 }
+      let flows = alive ? flow.count == 3 : flow.count > 0  // painted cells just appear
+      let reach = alive ? 1 : Look.dyingReach
+      flowX[i] = flows ? flow.x * reach : 0
+      flowY[i] = flows ? flow.y * reach : 0
+      fade[i] = alive ? 0 : 1  // with no flow, the ink shrinks into the paper
+    }
+  }
+
+  /// Average offset, in cells, from cell `i` to its neighbors that pass `test`.
+  private func neighborOffset(_ i: Int, where test: (Int) -> Bool) -> (
+    x: Float, y: Float, count: Int
+  ) {
+    let cx = i % cols
+    let cy = i / cols
+    var x = 0
+    var y = 0
+    var count = 0
+    for dy in -1...1 {
+      for dx in -1...1 where dx != 0 || dy != 0 {
+        let j = ((cy + dy + rows) % rows) * cols + (cx + dx + cols) % cols
+        if test(j) {
+          x += dx
+          y += dy
+          count += 1
+        }
+      }
+    }
+    guard count > 0 else { return (0, 0, 0) }
+    return (Float(x) / Float(count), Float(y) / Float(count), count)
   }
 
   /// Paints the current ink. Both images cover the whole board and are meant to be
@@ -131,15 +187,33 @@ final class InkRenderer {
           stainField.fillSquare(
             left: Float(cx * px), top: Float(cy * px), size: Float(px), value: stain, tone: 0)
         }
+        if grow[i] == 0 && fade[i] == 0 { continue }
+        let size = Float(cellPx) * (1 + jitter[i * 3 + 2] * stray * 0.05)
+        let left = Float(cx * cellPx) + (Float(cellPx) - size) / 2 + jitter[i * 3] * stray
+        let top = Float(cy * cellPx) + (Float(cellPx) - size) / 2 + jitter[i * 3 + 1] * stray
+        let moveX = flowX[i] * Float(cellPx)
+        let moveY = flowY[i] * Float(cellPx)
         if grow[i] > 0 {
           // As the value rises past the threshold, the blot spreads out from the
-          // center of the cell, like ink soaking outward from the brush tip.
-          let spread = 1 - (1 - grow[i]) * (1 - grow[i])
-          let size = Float(cellPx) * (1 + jitter[i * 3 + 2] * stray * 0.05)
-          let left = Float(cx * cellPx) + (Float(cellPx) - size) / 2 + jitter[i * 3] * stray
-          let top = Float(cy * cellPx) + (Float(cellPx) - size) / 2 + jitter[i * 3 + 1] * stray
-          inkField.fillSquare(
-            left: left, top: top, size: size, value: 0.55 + 0.45 * spread, tone: tone[i])
+          // center of the cell, like ink soaking outward from the brush tip. Its
+          // head runs in from the parents and the tail catches up.
+          let g = grow[i]
+          let spread = 1 - (1 - g) * (1 - g)
+          let head = 1 - spread
+          let tail = 1 - g * g
+          inkField.stroke(
+            from: (left + moveX * tail, top + moveY * tail),
+            to: (left + moveX * head, top + moveY * head),
+            size: size, value: 0.55 + 0.45 * spread, tone: tone[i])
+        } else {
+          // Dying ink is drawn into its living neighbors and thins out on the way.
+          let f = fade[i]
+          let head = 1 - f * f
+          let tail = (1 - f) * (1 - f)
+          inkField.stroke(
+            from: (left + moveX * tail, top + moveY * tail),
+            to: (left + moveX * head, top + moveY * head),
+            size: size * (0.5 + 0.5 * f), value: 0.3 + 0.6 * f, tone: tone[i])
         }
       }
     }
@@ -246,6 +320,22 @@ private final class Field {
         if value > values[i] { values[i] = value }
         if hasTones && tone * value > tones[i] { tones[i] = tone * value }
       }
+    }
+  }
+
+  /// A tapering line of squares from the tail (thin) to the head (full size).
+  func stroke(
+    from tail: (x: Float, y: Float), to head: (x: Float, y: Float), size: Float, value: Float,
+    tone: Float
+  ) {
+    let steps = abs(head.x - tail.x) + abs(head.y - tail.y) < 1 ? 0 : Look.strokeSteps
+    for k in 0...steps {
+      let t = steps == 0 ? 1 : Float(k) / Float(steps)
+      let s = size * (0.55 + 0.45 * t)
+      fillSquare(
+        left: tail.x + (head.x - tail.x) * t + (size - s) / 2,
+        top: tail.y + (head.y - tail.y) * t + (size - s) / 2,
+        size: s, value: value * (0.8 + 0.2 * t), tone: tone)
     }
   }
 
