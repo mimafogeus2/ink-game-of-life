@@ -1,14 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  createGrid,
-  step,
-  resizeGrid,
-  placePattern,
-  sprinklePatches,
-  PATTERNS,
-  wrapIndex,
-} from "../src/life.js";
+import { createGrid, step, resizeGrid, placePattern, PATTERNS, wrapIndex } from "../src/life.js";
 
 const pattern = (name) => PATTERNS.find((p) => p.name === name);
 const living = (ages) => [...ages.keys()].filter((i) => ages[i] > 0);
@@ -67,17 +59,4 @@ test("resizeGrid keeps the top-left corner", () => {
 test("wrapIndex wraps negative and overflowing coordinates", () => {
   assert.equal(wrapIndex(-1, -1, 4, 3), 11);
   assert.equal(wrapIndex(4, 3, 4, 3), 0);
-});
-
-test("sprinklePatches fills only the chosen patches and keeps living cells", () => {
-  const ages = createGrid(10, 10);
-  ages[99] = 7; // an old cell outside the patch
-  // random() feeds the patch position first (x = 8, y = 8), then the density checks.
-  const values = [0.8, 0.8];
-  const random = () => (values.length ? values.shift() : 0);
-  sprinklePatches(ages, 10, 10, { patches: 1, size: 3, density: 0.5 }, random);
-  const alive = living(ages).sort((a, b) => a - b);
-  // A 3x3 patch at (8, 8) wraps around to columns 8, 9, 0 and rows 8, 9, 0.
-  assert.deepEqual(alive, [0, 8, 9, 80, 88, 89, 90, 98, 99]);
-  assert.equal(ages[99], 7);
 });

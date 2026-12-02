@@ -3,7 +3,6 @@ import {
   step,
   resizeGrid,
   seedRandom,
-  sprinklePatches,
   placePattern,
   patternCells,
   wrapIndex,
@@ -18,13 +17,6 @@ const CELL = 14; // screen pixels per cell
 const SPEEDS = [1, 2, 3, 5, 8, 12, 20]; // generations per second
 const CLEAR_SECONDS = 1.5;
 const LONG_PRESS_MS = 450;
-
-// Screen saver mode (open with ?saver): no controls or input, and fresh ink is
-// sprinkled onto the paper every SAVER_SPRINKLE_GENERATIONS so it never goes still.
-const SAVER_MODE = new URLSearchParams(location.search).has("saver");
-const SAVER_SPRINKLE_GENERATIONS = 150;
-const SAVER_CELLS_PER_PATCH = 2500; // one patch per this many cells of board
-if (SAVER_MODE) document.body.classList.add("saver");
 
 const canvas = document.getElementById("board");
 const ctx = canvas.getContext("2d");
@@ -111,13 +103,6 @@ function advance() {
   state.ages = step(state.ages, state.cols, state.rows);
   state.generation++;
   state.dirty = true;
-  if (SAVER_MODE && state.generation % SAVER_SPRINKLE_GENERATIONS === 0) {
-    sprinklePatches(state.ages, state.cols, state.rows, {
-      patches: Math.max(2, Math.round((state.cols * state.rows) / SAVER_CELLS_PER_PATCH)),
-      size: 8,
-      density: 0.35,
-    });
-  }
 }
 
 function changeSpeed(delta) {
@@ -362,7 +347,6 @@ canvas.addEventListener("pointerleave", () => (state.hover = null));
 // --- Keyboard -------------------------------------------------------------
 
 window.addEventListener("keydown", (event) => {
-  if (SAVER_MODE) return;
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
     event.preventDefault();
     save();
@@ -435,6 +419,5 @@ function drawPatternGhost() {
 }
 
 layout();
-if (SAVER_MODE) ink.artMode = true;
 seedRandom(state.ages, 0.18);
 requestAnimationFrame(frame);

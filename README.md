@@ -29,15 +29,16 @@ No build step and no runtime dependencies. Any static file server works.
 
 Controls fade out after 3 seconds without mouse movement. Saved boards live in this browser's localStorage.
 
-## Screen saver
+## Screen saver (macOS)
 
-Add `?saver` to the address (for example `index.html?saver`) for a hands-off version: loose art mode, no controls or input, and every 150 generations a few random patches of cells are sprinkled on the paper.
+`screensaver/` has a native macOS screen saver with the same look (loose art mode), no controls, and a few random patches of cells sprinkled on every 150 generations. It needs Xcode's command line tools.
 
-On macOS it can run as a screen saver with [WebViewScreenSaver](https://github.com/liquidx/webviewscreensaver):
+```sh
+screensaver/build.sh install   # build and copy to ~/Library/Screen Savers
+screensaver/build.sh test      # game-rule tests
+```
 
-1. `brew install --cask webviewscreensaver`
-2. System Settings → Screen Saver → WebViewScreenSaver (under "Other") → Options, and set the address to the hosted page with `?saver` at the end.
-3. To show it while locked: System Settings → Lock Screen → "Require password after screen saver begins or display is turned off" → Immediately.
+Then pick "Ink Life" in System Settings → Screen Saver (under "Other"). To show it while locked: System Settings → Lock Screen → "Require password after screen saver begins or display is turned off" → Immediately.
 
 ## Code
 
@@ -47,6 +48,7 @@ On macOS it can run as a screen saver with [WebViewScreenSaver](https://github.c
 - `src/ui.js`: seal controls, menus, messages
 - `src/storage.js`: saved boards
 - `src/main.js`: state, input and the frame loop
+- `screensaver/`: the macOS screen saver, a Swift port of the rules and ink rendering
 
 ```sh
 npm test       # game rules and save format

@@ -28,18 +28,6 @@ body {
   cursor: crosshair;
 }
 
-/* Screen saver mode: just the painting. */
-.saver #board {
-  pointer-events: none;
-  cursor: none;
-}
-
-.saver .controls,
-.saver .scroll,
-.saver .toast {
-  display: none;
-}
-
 /* Controls ---------------------------------------------------------------- */
 
 .controls {

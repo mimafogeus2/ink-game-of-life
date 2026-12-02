@@ -58,26 +58,6 @@ export function seedRandom(ages, density = 0.2, random = Math.random) {
   }
 }
 
-// Brings cells to life in a few random square patches, leaving the rest of the board alone.
-export function sprinklePatches(
-  ages,
-  cols,
-  rows,
-  { patches, size, density },
-  random = Math.random,
-) {
-  for (let p = 0; p < patches; p++) {
-    const left = Math.floor(random() * cols);
-    const top = Math.floor(random() * rows);
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const i = wrapIndex(left + x, top + y, cols, rows);
-        if (ages[i] === 0 && random() < density) ages[i] = 1;
-      }
-    }
-  }
-}
-
 // Places a pattern centered on (x, y), wrapping around the edges.
 export function placePattern(ages, cols, rows, pattern, x, y) {
   for (const [dx, dy] of patternCells(pattern)) {
