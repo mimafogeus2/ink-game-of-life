@@ -3,7 +3,7 @@
 #
 #   ./build.sh            build "build/Ink Life.saver" (Apple Silicon + Intel)
 #   ./build.sh test       run the game-rule tests
-#   ./build.sh snapshot   render a few seconds into build/snapshot.png and print timings
+#   ./build.sh snapshot [seconds] [paper name]   render into build/snapshot.png, print timings
 #   ./build.sh install    build and copy into ~/Library/Screen Savers
 #   ./build.sh format     format the Swift code with swift-format
 set -euo pipefail
@@ -39,7 +39,7 @@ case "${1:-build}" in
   snapshot)
     mkdir -p "$BUILD"
     swiftc -O -module-name InkLife "${FRAMEWORKS[@]}" Sources/*.swift Tools/snapshot/main.swift -o "$BUILD/snapshot"
-    "$BUILD/snapshot" "$BUILD/snapshot.png" "${2:-4}"
+    "$BUILD/snapshot" "$BUILD/snapshot.png" "${2:-4}" ${3:+"$3"}
     ;;
   install)
     build

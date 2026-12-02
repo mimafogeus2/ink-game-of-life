@@ -5,7 +5,17 @@ const OLD_BOARD_INK = 0x0e0e12; // boards from before ink colors are black
 
 // Bytes per cell, one section after another: age, stain, then red, green and blue
 // ink. Boards saved before ink colors existed stop after the stains.
-export async function encodeBoard({ cols, rows, ages, colors, stains, generation, artMode }) {
+// `paper` is the name of the paper set the colors were painted for.
+export async function encodeBoard({
+  cols,
+  rows,
+  ages,
+  colors,
+  stains,
+  generation,
+  artMode,
+  paper,
+}) {
   const cells = cols * rows;
   const bytes = new Uint8Array(cells * 5);
   for (let i = 0; i < cells; i++) {
@@ -15,7 +25,7 @@ export async function encodeBoard({ cols, rows, ages, colors, stains, generation
     bytes[cells * 4 + i] = colors[i] & 255;
   }
   bytes.set(stains, cells);
-  return { cols, rows, generation, artMode, data: await compress(bytes) };
+  return { cols, rows, generation, artMode, paper, data: await compress(bytes) };
 }
 
 export async function decodeBoard(board) {
@@ -32,6 +42,7 @@ export async function decodeBoard(board) {
     rows: board.rows,
     generation: board.generation,
     artMode: board.artMode,
+    paper: board.paper ?? "Rice paper", // older boards are all on rice paper
     ages: Uint16Array.from(bytes.subarray(0, cells)),
     stains: bytes.slice(cells, cells * 2),
     colors,

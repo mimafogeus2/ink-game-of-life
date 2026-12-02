@@ -59,6 +59,7 @@ export class InkLayer {
     this.cols = 0;
     this.rows = 0;
     this.artMode = false;
+    this.dark = false; // light ink on dark paper
     this.clearSecondsLeft = 0;
     this.inkField = new Field();
     this.stainField = new Field();
@@ -209,7 +210,8 @@ export class InkLayer {
 
   draw(ctx, x, y, width, height) {
     ctx.save();
-    ctx.globalCompositeOperation = "multiply"; // paper texture shows through the ink
+    // Paper texture shows through the ink. Light ink lightens dark paper instead.
+    ctx.globalCompositeOperation = this.dark ? "screen" : "multiply";
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(this.stainField.canvas, x, y, width, height);
@@ -325,7 +327,7 @@ export class InkLayer {
       let alpha = Math.max(edge, feather) * (0.62 + 0.38 * tone) * (0.94 + 0.06 * grain[i]);
       alpha = Math.min(1, alpha + rim * 0.18 * tone);
       if (alpha >= 0.004) sampler.sample(this.inkPaint, i);
-      setInkPixel(data, j, alpha, sampler.color);
+      setInkPixel(data, j, alpha, sampler.color, !this.dark);
     }
     this.inkField.ctx.putImageData(this.inkField.image, 0, 0);
   }
@@ -341,20 +343,22 @@ export class InkLayer {
       }
       sampler.sample(this.stainPaint, i);
       // Uneven absorption gives the stain a mottled, watery look.
-      setInkPixel(data, j, Math.min(1, stain[i]) * (0.6 + 0.3 * this.stainNoise[i]), sampler.color);
+      // Stains glow on dark paper, so they are kept fainter there.
+      const strength = Math.min(1, stain[i]) * (this.dark ? 0.35 : 1);
+      setInkPixel(data, j, strength * (0.6 + 0.3 * this.stainNoise[i]), sampler.color, !this.dark);
     }
     this.stainField.ctx.putImageData(this.stainField.image, 0, 0);
   }
 }
 
 // Writes one pixel of ink in `color` ([r, g, b]). Thin dark ink gets a cool tint.
-function setInkPixel(data, j, alpha, color) {
+function setInkPixel(data, j, alpha, color, tinted) {
   if (alpha < 0.004) {
     data[j + 3] = 0;
     return;
   }
   const [red, green, blue] = color;
-  const tint = (1 - alpha) * (1 - (0.3 * red + 0.59 * green + 0.11 * blue) / 255);
+  const tint = tinted ? (1 - alpha) * (1 - (0.3 * red + 0.59 * green + 0.11 * blue) / 255) : 0;
   data[j] = red + THIN_TINT[0] * tint; // the canvas clamps to 0..255
   data[j + 1] = green + THIN_TINT[1] * tint;
   data[j + 2] = blue + THIN_TINT[2] * tint;

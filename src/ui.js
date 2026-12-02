@@ -1,6 +1,7 @@
 // Seal-stamp controls, menus and messages. Controls fade out when the mouse rests.
 
 import { patternCells } from "./life.js";
+import { PAPERS } from "./paper.js";
 
 const IDLE_MS = 3000;
 
@@ -20,18 +21,20 @@ const ICONS = {
   save: '<path d="M12 4c-.2 3.7-.1 7.3 0 11M7.5 10.8 12 15.2l4.5-4.4M5 19.6c4.6-.3 9.3-.3 14 0"/>',
   image:
     '<path d="M4.3 5.2c5.2-.4 10.3-.4 15.4 0 .3 4.5.3 9 0 13.6-5.1.4-10.2.4-15.4 0-.4-4.6-.4-9.1 0-13.6z"/><path d="M4.5 16.2l4.8-4.7 3.8 3.6 2-2 4.4 4.4"/><circle cx="15.5" cy="9.3" r="1.5" fill="currentColor"/>',
+  paper:
+    '<path d="M6 3.8c3.4-.2 6.6-.2 9.6 0l3.4 3.6c.2 4.3.2 8.5 0 12.8-4.3.3-8.6.3-13 0-.3-5.5-.3-10.9 0-16.4z"/><path d="M15.4 4v3.6h3.4"/>',
   brush:
     '<path d="M19.6 4.4c-2.8 3.2-5.6 6-8.4 8.6"/><path d="M11.2 13c-2.9-.6-5 1.3-5 3.9 0 1.5-.8 2.4-2.2 2.7 3.6 1.6 8.3.6 8.3-3.6"/>',
 };
 
 // A drop of each ink, outlined so red still shows on the red seal.
 const DROP = "M12 3.6c2.9 4 5.6 7.4 5.6 10.6a5.6 5.6 0 0 1-11.2 0c0-3.2 2.7-6.6 5.6-10.6z";
-for (const [name, fill] of [
-  ["black", "#16161b"],
-  ["red", "#a8261e"],
-]) {
-  ICONS[`ink-${name}`] = `<path d="${DROP}" fill="${fill}" stroke-width="1.8"/>`;
-}
+PAPERS.forEach((set, p) =>
+  set.inks.forEach(({ color }, i) => {
+    const fill = `#${color.toString(16).padStart(6, "0")}`;
+    ICONS[`ink-${p}-${i}`] = `<path d="${DROP}" fill="${fill}" stroke-width="1.8"/>`;
+  }),
+);
 
 // Short forms that fit in the corner of a seal.
 const KEY_BADGES = { Space: "␣", "Ctrl+S": "^S" };

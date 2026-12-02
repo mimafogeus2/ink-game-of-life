@@ -62,7 +62,11 @@ final class InkRenderer {
   private let inkSampler: ColorSampler
   private let stainSampler: ColorSampler
 
-  init(cols: Int, rows: Int, random: inout FastRandom) {
+  /// Light ink on dark paper: no cool tint, and fainter stains, since they glow there.
+  private let dark: Bool
+
+  init(cols: Int, rows: Int, dark: Bool = false, random: inout FastRandom) {
+    self.dark = dark
     self.cols = cols
     self.rows = rows
     let cells = cols * rows
@@ -286,8 +290,9 @@ final class InkRenderer {
         continue
       }
       // Uneven absorption gives the stain a mottled, watery look.
+      let strength = min(1, stain) * (dark ? 0.35 : 1)
       setInkPixel(
-        pixels, i * 4, alpha: min(1, stain) * (0.6 + 0.3 * stainNoise[i]),
+        pixels, i * 4, alpha: strength * (0.6 + 0.3 * stainNoise[i]),
         color: stainSampler.color(at: i, in: stainPaint))
     }
   }
@@ -306,7 +311,7 @@ final class InkRenderer {
   ) {
     guard alpha >= 0.004 else { return clearPixel(pixels, j) }
     let (red, green, blue) = color()
-    let tint = (1 - alpha) * (1 - (0.3 * red + 0.59 * green + 0.11 * blue) / 255)
+    let tint = dark ? 0 : (1 - alpha) * (1 - (0.3 * red + 0.59 * green + 0.11 * blue) / 255)
     let (tintR, tintG, tintB) = Look.thinTint
     pixels[j] = UInt8(min(255, red + tintR * tint) * alpha)
     pixels[j + 1] = UInt8(min(255, green + tintG * tint) * alpha)

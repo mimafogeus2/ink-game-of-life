@@ -3,8 +3,9 @@ import QuartzCore
 import ScreenSaver
 
 /// The Ink Life screen saver: the Game of Life painted in ink, always in loose art
-/// mode, with a few random patches of black or red cells sprinkled on every 150
-/// generations. Newborn cells mix their parents' inks.
+/// mode, on a random paper each time it starts, with a few random patches of the
+/// paper's two inks sprinkled on every 150 generations. Newborn cells mix their
+/// parents' inks.
 @objc(InkLifeSaverView)
 final class InkLifeSaverView: ScreenSaverView {
   private static let generationsPerSecond = 5.0
@@ -17,6 +18,7 @@ final class InkLifeSaverView: ScreenSaverView {
   private(set) var inkImage: CGImage?
   private(set) var boardRect = CGRect.zero
   private(set) var pixelScale: CGFloat = 1
+  private(set) var paperSet = Paper.sets[0]
 
   private var grid: LifeGrid?
   private var ink: InkRenderer?
@@ -32,11 +34,7 @@ final class InkLifeSaverView: ScreenSaverView {
     super.init(frame: frame, isPreview: isPreview)
     animationTimeInterval = 1 / 60
     wantsLayer = true
-    for layer in [stainLayer, inkLayer] {
-      layer.magnificationFilter = .linear
-      // Multiply, so the paper texture shows through the ink.
-      layer.compositingFilter = CIFilter(name: "CIMultiplyBlendMode")
-    }
+    for layer in [stainLayer, inkLayer] { layer.magnificationFilter = .linear }
     // Since macOS 14 the screen saver process can outlive the screen saver and keep
     // animating in the background, so stop as soon as macOS says it is ending.
     DistributedNotificationCenter.default().addObserver(
@@ -89,22 +87,28 @@ final class InkLifeSaverView: ScreenSaverView {
       y: ((bounds.height - CGFloat(rows) * cellSize) / 2).rounded(.down),
       width: CGFloat(cols) * cellSize, height: CGFloat(rows) * cellSize)
 
+    paperSet = Paper.sets.randomElement()!
     var board = LifeGrid(cols: cols, rows: rows)
-    board.seedRandom(density: 0.18, ink: Inks.black, using: &random)
-    // Start with some red too, instead of waiting for the first sprinkle.
+    board.seedRandom(density: 0.18, ink: paperSet.inks[0], using: &random)
+    // Start with some of the second ink too, instead of waiting for the first sprinkle.
     board.sprinklePatches(
-      count: patchCount(board), size: 10, density: 0.5, inks: [Inks.red], using: &random)
+      count: patchCount(board), size: 10, density: 0.5, inks: [paperSet.inks[1]], using: &random)
     grid = board
-    ink = InkRenderer(cols: cols, rows: rows, random: &random)
+    ink = InkRenderer(cols: cols, rows: rows, dark: paperSet.dark, random: &random)
     generation = 0
     timeSinceGeneration = 0
     lastFrameTime = CACurrentMediaTime()
     paperImage = Paper.makeImage(
       width: Int(bounds.width * pixelScale), height: Int(bounds.height * pixelScale),
-      random: &random)
+      set: paperSet, random: &random)
 
     CATransaction.begin()
     CATransaction.setDisableActions(true)
+    for layer in [stainLayer, inkLayer] {
+      // Multiply, so the paper texture shows through the ink. Light ink lightens dark paper.
+      layer.compositingFilter = CIFilter(
+        name: paperSet.dark ? "CIScreenBlendMode" : "CIMultiplyBlendMode")
+    }
     paperLayer.frame = bounds
     paperLayer.contents = paperImage
     stainLayer.frame = boardRect
@@ -133,7 +137,7 @@ final class InkLifeSaverView: ScreenSaverView {
       generation += 1
       if generation % Self.sprinkleEveryGenerations == 0 {
         board.sprinklePatches(
-          count: patchCount(board), size: 8, density: 0.35, inks: [Inks.black, Inks.red],
+          count: patchCount(board), size: 8, density: 0.35, inks: paperSet.inks,
           using: &random)
       }
       grid = board

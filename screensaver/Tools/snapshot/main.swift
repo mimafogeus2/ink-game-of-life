@@ -1,5 +1,6 @@
 // Development tool: runs the screen saver in a window for a few seconds, prints
-// timings, and saves a composited picture. Run with: ./build.sh snapshot [seconds]
+// timings, and saves a composited picture.
+// Run with: ./build.sh snapshot [seconds] [paper name]
 import AppKit
 import ImageIO
 import UniformTypeIdentifiers
@@ -18,6 +19,13 @@ window.orderFrontRegardless()
 
 let setupStart = CACurrentMediaTime()
 view.startAnimation()
+// The paper is random; restart until it is the one asked for.
+if CommandLine.arguments.count > 3 {
+  while view.paperSet.name != CommandLine.arguments[3] {
+    view.stopAnimation()
+    view.startAnimation()
+  }
+}
 print(String(format: "setup: %.0f ms", (CACurrentMediaTime() - setupStart) * 1000))
 
 RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
@@ -27,7 +35,8 @@ let frameStart = CACurrentMediaTime()
 for _ in 0..<frames { view.animateOneFrame() }
 print(String(format: "frame: %.1f ms", (CACurrentMediaTime() - frameStart) * 1000 / Double(frames)))
 
-// Composite the layers the way Core Animation does: paper, then stains and ink multiplied on top.
+// Composite the layers the way Core Animation does: paper, then stains and ink
+// multiplied on top (screened on dark paper).
 let scale = view.pixelScale
 let width = Int(frame.width * scale)
 let height = Int(frame.height * scale)
@@ -35,7 +44,7 @@ let context = CGContext(
   data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
   space: Paper.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 context.draw(view.paperImage!, in: CGRect(x: 0, y: 0, width: width, height: height))
-context.setBlendMode(.multiply)
+context.setBlendMode(view.paperSet.dark ? .screen : .multiply)
 context.interpolationQuality = .high
 let board = view.boardRect.applying(CGAffineTransform(scaleX: scale, y: scale))
 context.draw(view.stainImage!, in: board)

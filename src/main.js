@@ -8,10 +8,9 @@ import {
   wrapIndex,
   bringToLife,
   PATTERNS,
-  INKS,
 } from "./life.js";
 import { InkLayer } from "./ink.js";
-import { createPaperCanvas } from "./paper.js";
+import { createPaperCanvas, PAPERS, recolor } from "./paper.js";
 import { createControls } from "./ui.js";
 import { encodeBoard, decodeBoard, listSaves, addSave, deleteSave } from "./storage.js";
 
@@ -28,7 +27,8 @@ const state = {
   rows: 0,
   ages: createGrid(0, 0),
   colors: new Uint32Array(0), // each cell's ink color, see life.js
-  ink: "black", // the ink for painting, scattering and patterns
+  paper: 0, // index into PAPERS
+  ink: 0, // index into the paper's inks, for painting, scattering and patterns
   generation: 0,
   running: true,
   speedIndex: 3,
@@ -50,7 +50,8 @@ const controls = createControls([
   { id: "random", icon: "random", label: "Scatter random cells", key: "R", run: scatter },
   { id: "clear", icon: "clear", label: "Clear the paper", key: "C", run: clear },
   { id: "patterns", icon: "patterns", label: "Place a pattern", key: "T", run: showPatterns },
-  { id: "ink", icon: "ink-black", label: "Ink color: black", key: "I", run: nextInk },
+  { id: "ink", icon: "ink-0-0", label: "Ink color: black", key: "I", run: nextInk },
+  { id: "paper", icon: "paper", label: "Paper: Rice paper", key: "K", run: nextPaper },
   { id: "art", icon: "brush", label: "Loose art mode", key: "A", run: toggleArt },
   { id: "saves", icon: "saves", label: "Saved boards", key: "L", run: showSaves },
   { id: "save", icon: "save", label: "Save board", key: isMac ? "⌘S" : "Ctrl+S", run: save },
@@ -67,7 +68,7 @@ function layout() {
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  paper = createPaperCanvas(canvas.width, canvas.height);
+  paper = createPaperCanvas(canvas.width, canvas.height, PAPERS[state.paper]);
 
   const cols = Math.max(8, Math.floor(width / CELL));
   const rows = Math.max(8, Math.floor(height / CELL));
@@ -118,14 +119,39 @@ function changeSpeed(delta) {
 
 // The current ink, in the form life.js takes it.
 function brush() {
-  return { colors: state.colors, color: INKS[state.ink] };
+  return { colors: state.colors, color: PAPERS[state.paper].inks[state.ink].color };
 }
 
 function nextInk() {
-  const names = Object.keys(INKS);
-  state.ink = names[(names.indexOf(state.ink) + 1) % names.length];
-  controls.setLook("ink", `ink-${state.ink}`, `Ink color: ${state.ink}`, "I");
-  controls.toast(`${state.ink[0].toUpperCase()}${state.ink.slice(1)} ink`);
+  state.ink = (state.ink + 1) % PAPERS[state.paper].inks.length;
+  showInk();
+  const name = PAPERS[state.paper].inks[state.ink].name;
+  controls.toast(`${name[0].toUpperCase()}${name.slice(1)} ink`);
+}
+
+function showInk() {
+  const name = PAPERS[state.paper].inks[state.ink].name;
+  controls.setLook("ink", `ink-${state.paper}-${state.ink}`, `Ink color: ${name}`, "I");
+}
+
+// Switches to the next paper set. Ink already on the board changes to the new
+// set's inks, keeping how much of each ink it was mixed from.
+function nextPaper() {
+  const from = PAPERS[state.paper];
+  state.paper = (state.paper + 1) % PAPERS.length;
+  recolor(state.colors, from, PAPERS[state.paper]);
+  usePaper();
+  controls.toast(PAPERS[state.paper].name);
+}
+
+function usePaper() {
+  const set = PAPERS[state.paper];
+  paper = createPaperCanvas(canvas.width, canvas.height, set);
+  ink.dark = Boolean(set.dark);
+  document.documentElement.style.setProperty("--paper", set.paper);
+  document.documentElement.classList.toggle("dark-paper", Boolean(set.dark));
+  showInk();
+  controls.setLook("paper", "paper", `Paper: ${set.name}`, "K");
 }
 
 function scatter() {
@@ -179,6 +205,7 @@ async function save() {
       stains: ink.stainBytes(),
       generation: state.generation,
       artMode: ink.artMode,
+      paper: PAPERS[state.paper].name,
     });
     addSave({ name: name.trim() || "Untitled", thumbnail: thumbnail(), board });
     state.dirty = false;
@@ -199,6 +226,8 @@ async function load(saved) {
     const board = await decodeBoard(saved.board);
     state.ages = resizeGrid(board.ages, board.cols, board.rows, state.cols, state.rows);
     state.colors = resizeGrid(board.colors, board.cols, board.rows, state.cols, state.rows);
+    const savedOn = PAPERS.find((set) => set.name === board.paper) ?? PAPERS[0];
+    recolor(state.colors, savedOn, PAPERS[state.paper]);
     ink.restore(resizeGrid(board.stains, board.cols, board.rows, state.cols, state.rows));
     ink.artMode = board.artMode;
     controls.setPressed("art", ink.artMode);
@@ -251,7 +280,7 @@ function drawSignatureSeal(target, width, height, scale) {
   const x = width - size - 22 * scale;
   const y = height - size - 22 * scale;
   target.save();
-  target.globalCompositeOperation = "multiply";
+  target.globalCompositeOperation = PAPERS[state.paper].dark ? "source-over" : "multiply";
   target.globalAlpha = 0.9;
   target.fillStyle = "#b03a2e";
   target.beginPath();
@@ -386,6 +415,7 @@ window.addEventListener("keydown", (event) => {
     p: exportImage,
     a: toggleArt,
     i: nextInk,
+    k: nextPaper,
     t: showPatterns,
     l: showSaves,
     Escape: () => {
@@ -431,7 +461,7 @@ function frame(now) {
 }
 
 function drawPatternGhost() {
-  ctx.fillStyle = "rgba(30, 34, 44, 0.22)";
+  ctx.fillStyle = PAPERS[state.paper].dark ? "rgba(240, 225, 190, 0.25)" : "rgba(30, 34, 44, 0.22)";
   for (const [dx, dy] of patternCells(state.placing)) {
     const x = (((state.hover.x + dx) % state.cols) + state.cols) % state.cols;
     const y = (((state.hover.y + dy) % state.rows) + state.rows) % state.rows;

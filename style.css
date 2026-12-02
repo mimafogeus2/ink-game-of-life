@@ -7,6 +7,15 @@
   font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
 }
 
+/* Light ink on dark paper (main.js sets --paper and this class). */
+.dark-paper {
+  --ink: #efe4cc;
+}
+
+.dark-paper .seal {
+  mix-blend-mode: normal;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -54,7 +63,7 @@ body {
 .status {
   font-size: 13px;
   letter-spacing: 0.04em;
-  color: rgba(22, 22, 27, 0.6);
+  color: color-mix(in srgb, var(--ink) 60%, transparent);
   font-variant-numeric: tabular-nums;
 }
 
@@ -135,6 +144,8 @@ body {
 /* Menus, styled as a hanging scroll --------------------------------------- */
 
 .scroll {
+  --ink: #16161b; /* the scroll stays light on any paper */
+  color: var(--ink);
   position: fixed;
   left: 50%;
   bottom: 110px;
@@ -252,6 +263,7 @@ body {
   transform: translateX(-50%);
   padding: 6px 14px;
   background: rgba(246, 239, 222, 0.92);
+  color: #16161b;
   border-radius: 3px;
   font-size: 15px;
   opacity: 0;

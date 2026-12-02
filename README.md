@@ -22,17 +22,18 @@ No build step and no runtime dependencies. Any static file server works.
 | Scatter random cells | Seal                                  | R              |
 | Clear the paper      | Seal                                  | C              |
 | Place a pattern      | Seal, then click on the paper         | T, Esc cancels |
-| Ink color            | Seal (black / red)                    | I              |
+| Ink color            | Seal (two inks per paper)             | I              |
+| Paper and inks       | Seal                                  | K              |
 | Loose art mode       | Seal                                  | A              |
 | Save board           | Seal                                  | Ctrl/⌘+S       |
 | Saved boards         | Seal                                  | L              |
 | Download as PNG      | Seal                                  | P              |
 
-New cells take the average color of their three parents, so inks mix as the board runs. Each seal shows its key in the lower right corner. Controls fade out after 3 seconds without mouse movement. Saved boards live in this browser's localStorage.
+New cells take the average color of their three parents, so inks mix as the board runs. There are four papers, each with its own two inks: rice paper (black, red), indigo on white (indigo, rust), tea-stained paper (sepia, pine) and gold on black lacquer (gold, vermilion). Switching paper repaints the board in the new inks. Each seal shows its key in the lower right corner. Controls fade out after 3 seconds without mouse movement. Saved boards live in this browser's localStorage.
 
 ## Screen saver (macOS)
 
-`screensaver/` has a native macOS screen saver with the same look (loose art mode), no controls, and a few random patches of black or red cells sprinkled on every 150 generations. It needs Xcode's command line tools.
+`screensaver/` has a native macOS screen saver with the same look (loose art mode), no controls, a random paper each time it starts, and a few random patches of that paper's two inks sprinkled on every 150 generations. It needs Xcode's command line tools.
 
 ```sh
 screensaver/build.sh install   # build and copy to ~/Library/Screen Savers

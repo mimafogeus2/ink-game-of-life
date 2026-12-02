@@ -1,11 +1,31 @@
 import CoreGraphics
 
-/// Rice paper: the visible texture, plus noise maps the ink uses to soak into the fibers.
+/// A paper with its two inks, as in the web version (src/paper.js). Light ink on dark
+/// paper is drawn with a screen blend instead of multiply, so it lightens the paper.
+struct PaperSet {
+  let name: String
+  let paper: UInt32
+  let inks: [UInt32]
+  var dark = false
+}
+
+/// Paper: the visible texture, the paper and ink sets, plus noise maps the ink uses
+/// to soak into the fibers.
 enum Paper {
   static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
 
-  /// Draws a warm rice-paper texture, `width` x `height` pixels.
-  static func makeImage(width: Int, height: Int, random: inout FastRandom) -> CGImage? {
+  static let sets = [
+    PaperSet(name: "Rice paper", paper: 0xeee4cd, inks: [Inks.black, Inks.red]),
+    PaperSet(name: "Indigo on white", paper: 0xf3f0e8, inks: [0x183a78, 0xa4521f]),
+    PaperSet(name: "Tea-stained paper", paper: 0xd8c197, inks: [0x3a2313, 0x2d5a3a]),
+    PaperSet(
+      name: "Gold on black lacquer", paper: 0x17120f, inks: [0xd4a849, 0xd0442f], dark: true),
+  ]
+
+  /// Draws the paper's texture, `width` x `height` pixels.
+  static func makeImage(width: Int, height: Int, set: PaperSet, random: inout FastRandom)
+    -> CGImage?
+  {
     guard
       let context = CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
@@ -13,7 +33,11 @@ enum Paper {
     else { return nil }
     let w = CGFloat(width)
     let h = CGFloat(height)
-    context.setFillColor(color(0xEE, 0xE4, 0xCD))
+    // Lacquer is smooth: fewer, fainter fibers.
+    let texture: CGFloat = set.dark ? 0.25 : 1
+    context.setFillColor(
+      color(
+        CGFloat(set.paper >> 16), CGFloat((set.paper >> 8) & 255), CGFloat(set.paper & 255)))
     context.fill(CGRect(x: 0, y: 0, width: w, height: h))
 
     // Soft mottling, as if the sheet absorbed moisture unevenly.
@@ -32,7 +56,7 @@ enum Paper {
 
     // Long, thin fibers.
     context.setLineCap(.round)
-    for _ in 0..<(width * height / 1800) {
+    for _ in 0..<Int(CGFloat(width * height / 1800) * texture) {
       let start = CGPoint(x: CGFloat(random.unit()) * w, y: CGFloat(random.unit()) * h)
       let angle = CGFloat(random.unit()) * .pi * 2
       let length = 6 + CGFloat(random.unit()) * 40
@@ -40,7 +64,7 @@ enum Paper {
       let pale = random.unit() < 0.6
       context.setStrokeColor(
         pale
-          ? color(255, 252, 244, 0.25 + CGFloat(random.unit()) * 0.35)
+          ? color(255, 252, 244, (0.25 + CGFloat(random.unit()) * 0.35) * texture)
           : color(150, 128, 92, 0.06 + CGFloat(random.unit()) * 0.1))
       context.setLineWidth(0.4 + CGFloat(random.unit()) * 1.1)
       context.move(to: start)
@@ -62,9 +86,9 @@ enum Paper {
     }
 
     // Slightly darker edges, like an old sheet.
+    let edge = set.dark ? color(0, 0, 0, 0.4) : color(120, 95, 55, 0.14)
     let vignette = CGGradient(
-      colorsSpace: sRGB, colors: [color(120, 95, 55, 0), color(120, 95, 55, 0.14)] as CFArray,
-      locations: [0, 1])!
+      colorsSpace: sRGB, colors: [edge.copy(alpha: 0)!, edge] as CFArray, locations: [0, 1])!
     let middle = CGPoint(x: w / 2, y: h / 2)
     context.drawRadialGradient(
       vignette, startCenter: middle, startRadius: min(w, h) * 0.35, endCenter: middle,
