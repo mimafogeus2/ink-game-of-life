@@ -1,17 +1,32 @@
 // Saved boards in localStorage. Each board is compressed, because it is mostly empty paper.
 
 const KEY = "ink-game-of-life.saves";
+const OLD_BOARD_INK = 0x0e0e12; // boards from before ink colors are black
 
-export async function encodeBoard({ cols, rows, ages, stains, generation, artMode }) {
-  const bytes = new Uint8Array(cols * rows * 2);
-  for (let i = 0; i < ages.length; i++) bytes[i] = Math.min(ages[i], 255);
-  bytes.set(stains, ages.length);
+// Bytes per cell, one section after another: age, stain, then red, green and blue
+// ink. Boards saved before ink colors existed stop after the stains.
+export async function encodeBoard({ cols, rows, ages, colors, stains, generation, artMode }) {
+  const cells = cols * rows;
+  const bytes = new Uint8Array(cells * 5);
+  for (let i = 0; i < cells; i++) {
+    bytes[i] = Math.min(ages[i], 255);
+    bytes[cells * 2 + i] = colors[i] >> 16;
+    bytes[cells * 3 + i] = (colors[i] >> 8) & 255;
+    bytes[cells * 4 + i] = colors[i] & 255;
+  }
+  bytes.set(stains, cells);
   return { cols, rows, generation, artMode, data: await compress(bytes) };
 }
 
 export async function decodeBoard(board) {
   const bytes = await decompress(board.data);
   const cells = board.cols * board.rows;
+  const colors = new Uint32Array(cells).fill(OLD_BOARD_INK);
+  if (bytes.length >= cells * 5) {
+    for (let i = 0; i < cells; i++) {
+      colors[i] = (bytes[cells * 2 + i] << 16) | (bytes[cells * 3 + i] << 8) | bytes[cells * 4 + i];
+    }
+  }
   return {
     cols: board.cols,
     rows: board.rows,
@@ -19,6 +34,7 @@ export async function decodeBoard(board) {
     artMode: board.artMode,
     ages: Uint16Array.from(bytes.subarray(0, cells)),
     stains: bytes.slice(cells, cells * 2),
+    colors,
   };
 }
 

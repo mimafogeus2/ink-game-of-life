@@ -6,7 +6,9 @@ import {
   placePattern,
   patternCells,
   wrapIndex,
+  bringToLife,
   PATTERNS,
+  INKS,
 } from "./life.js";
 import { InkLayer } from "./ink.js";
 import { createPaperCanvas } from "./paper.js";
@@ -25,6 +27,8 @@ const state = {
   cols: 0,
   rows: 0,
   ages: createGrid(0, 0),
+  colors: new Uint32Array(0), // each cell's ink color, see life.js
+  ink: "black", // the ink for painting, scattering and patterns
   generation: 0,
   running: true,
   speedIndex: 3,
@@ -46,6 +50,7 @@ const controls = createControls([
   { id: "random", icon: "random", label: "Scatter random cells", key: "R", run: scatter },
   { id: "clear", icon: "clear", label: "Clear the paper", key: "C", run: clear },
   { id: "patterns", icon: "patterns", label: "Place a pattern", key: "", run: showPatterns },
+  { id: "ink", icon: "ink-black", label: "Ink color: black", key: "I", run: nextInk },
   { id: "art", icon: "brush", label: "Loose art mode", key: "A", run: toggleArt },
   { id: "saves", icon: "saves", label: "Saved boards", key: "", run: showSaves },
   { id: "save", icon: "save", label: "Save board", key: isMac ? "⌘S" : "Ctrl+S", run: save },
@@ -70,6 +75,7 @@ function layout() {
   offsetY = Math.floor((height - rows * CELL) / 2);
   if (cols === state.cols && rows === state.rows) return;
   state.ages = resizeGrid(state.ages, state.cols, state.rows, cols, rows);
+  state.colors = resizeGrid(state.colors, state.cols, state.rows, cols, rows);
   if (ink) ink.resize(cols, rows);
   else ink = new InkLayer(cols, rows);
   state.cols = cols;
@@ -100,7 +106,7 @@ function stepOnce() {
 }
 
 function advance() {
-  state.ages = step(state.ages, state.cols, state.rows);
+  state.ages = step(state.ages, state.cols, state.rows, state.colors);
   state.generation++;
   state.dirty = true;
 }
@@ -110,8 +116,20 @@ function changeSpeed(delta) {
   controls.toast(`${SPEEDS[state.speedIndex]} generations per second`);
 }
 
+// The current ink, in the form life.js takes it.
+function brush() {
+  return { colors: state.colors, color: INKS[state.ink] };
+}
+
+function nextInk() {
+  const names = Object.keys(INKS);
+  state.ink = names[(names.indexOf(state.ink) + 1) % names.length];
+  controls.setLook("ink", `ink-${state.ink}`, `Ink color: ${state.ink}`, "I");
+  controls.toast(`${state.ink[0].toUpperCase()}${state.ink.slice(1)} ink`);
+}
+
 function scatter() {
-  seedRandom(state.ages, 0.18);
+  seedRandom(state.ages, 0.18, Math.random, brush());
   state.dirty = true;
 }
 
@@ -157,6 +175,7 @@ async function save() {
       cols: state.cols,
       rows: state.rows,
       ages: state.ages,
+      colors: state.colors,
       stains: ink.stainBytes(),
       generation: state.generation,
       artMode: ink.artMode,
@@ -179,6 +198,7 @@ async function load(saved) {
   try {
     const board = await decodeBoard(saved.board);
     state.ages = resizeGrid(board.ages, board.cols, board.rows, state.cols, state.rows);
+    state.colors = resizeGrid(board.colors, board.cols, board.rows, state.cols, state.rows);
     ink.restore(resizeGrid(board.stains, board.cols, board.rows, state.cols, state.rows));
     ink.artMode = board.artMode;
     controls.setPressed("art", ink.artMode);
@@ -271,7 +291,7 @@ function cellAt(event) {
 
 function setCell(x, y, alive) {
   const i = wrapIndex(x, y, state.cols, state.rows);
-  if (alive && state.ages[i] === 0) state.ages[i] = 1;
+  if (alive && state.ages[i] === 0) bringToLife(state.ages, i, brush());
   if (!alive) state.ages[i] = 0;
   state.dirty = true;
 }
@@ -296,7 +316,7 @@ canvas.addEventListener("pointerdown", (event) => {
   if (controls.isMenuOpen()) controls.closeMenu();
   const cell = cellAt(event);
   if (state.placing) {
-    placePattern(state.ages, state.cols, state.rows, state.placing, cell.x, cell.y);
+    placePattern(state.ages, state.cols, state.rows, state.placing, cell.x, cell.y, brush());
     state.placing = null;
     state.dirty = true;
     return;
@@ -365,6 +385,7 @@ window.addEventListener("keydown", (event) => {
     "]": () => changeSpeed(1),
     p: exportImage,
     a: toggleArt,
+    i: nextInk,
     Escape: () => {
       state.placing = null;
       controls.closeMenu();
@@ -395,7 +416,7 @@ function frame(now) {
     elapsed = Math.min(elapsed, interval);
   }
 
-  ink.update(state.ages, dt, 1 / SPEEDS[state.speedIndex]);
+  ink.update(state.ages, state.colors, dt, 1 / SPEEDS[state.speedIndex]);
   ink.render();
   const width = window.innerWidth;
   const height = window.innerHeight;
@@ -419,5 +440,5 @@ function drawPatternGhost() {
 }
 
 layout();
-seedRandom(state.ages, 0.18);
+seedRandom(state.ages, 0.18, Math.random, brush());
 requestAnimationFrame(frame);

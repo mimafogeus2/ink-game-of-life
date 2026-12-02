@@ -22,16 +22,17 @@ No build step and no runtime dependencies. Any static file server works.
 | Scatter random cells | Seal                                  | R           |
 | Clear the paper      | Seal                                  | C           |
 | Place a pattern      | Seal, then click on the paper         | Esc cancels |
+| Ink color            | Seal (black / red)                    | I           |
 | Loose art mode       | Seal                                  | A           |
 | Save board           | Seal                                  | Ctrl/⌘+S    |
 | Saved boards         | Seal                                  |             |
 | Download as PNG      | Seal                                  | P           |
 
-Controls fade out after 3 seconds without mouse movement. Saved boards live in this browser's localStorage.
+New cells take the average color of their three parents, so inks mix as the board runs. Controls fade out after 3 seconds without mouse movement. Saved boards live in this browser's localStorage.
 
 ## Screen saver (macOS)
 
-`screensaver/` has a native macOS screen saver with the same look (loose art mode), no controls, and a few random patches of cells sprinkled on every 150 generations. It needs Xcode's command line tools.
+`screensaver/` has a native macOS screen saver with the same look (loose art mode), no controls, and a few random patches of black or red cells sprinkled on every 150 generations. It needs Xcode's command line tools.
 
 ```sh
 screensaver/build.sh install   # build and copy to ~/Library/Screen Savers

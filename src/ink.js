@@ -50,8 +50,9 @@ const MODES = {
   },
 };
 
-const THIN_INK = [72, 80, 96]; // thin ink has a cool blue-grey tint
-const DENSE_INK = [14, 14, 18];
+// Thin dark ink has a cool blue-grey tint: this much is added where it thins out.
+const THIN_TINT = [58, 66, 78];
+const DEFAULT_INK = 0x0e0e12;
 
 export class InkLayer {
   constructor(cols, rows) {
@@ -75,6 +76,10 @@ export class InkLayer {
     this.fade = keep(this.fade, Float32Array); // dying ink still flowing away, 1..0
     this.flowX = keep(this.flowX, Float32Array); // where the flow goes, in cells
     this.flowY = keep(this.flowY, Float32Array);
+    this.colors = new Uint32Array(cols * rows).fill(DEFAULT_INK); // replaced in update()
+    // Each cell's color, premultiplied by how much ink it has: red, green, blue, weight.
+    this.inkPaint = new Float32Array(cols * rows * 4);
+    this.stainPaint = new Float32Array(cols * rows * 4);
     this.jitter = Float32Array.from({ length: cols * rows * 3 }, () => Math.random() * 2 - 1);
     this.cols = cols;
     this.rows = rows;
@@ -83,6 +88,8 @@ export class InkLayer {
     this.toneSum = new Float32Array(this.inkField.values.length);
     this.noise = createFieldNoise(this.inkField.width, this.inkField.height);
     this.stainNoise = createFieldNoise(this.stainField.width, this.stainField.height).wobble;
+    this.inkSampler = new ColorSampler(cols, rows, this.inkField.pixelsPerCell);
+    this.stainSampler = new ColorSampler(cols, rows, STAIN_PX);
   }
 
   // Makes every stain sink away within `seconds` (used by Clear).
@@ -107,8 +114,10 @@ export class InkLayer {
   }
 
   // Advances the animations by dt seconds and reacts to births and deaths in `ages`.
+  // `colors` holds each cell's ink color (see life.js).
   // generationSeconds is the time between generations; births must finish within it.
-  update(ages, dt, generationSeconds) {
+  update(ages, colors, dt, generationSeconds) {
+    this.colors = colors;
     const clearing = this.clearSecondsLeft > 0;
     this.clearSecondsLeft = Math.max(0, this.clearSecondsLeft - dt);
     const birthSeconds = Math.min(BIRTH_SECONDS, generationSeconds * 0.6);
@@ -216,14 +225,34 @@ export class InkLayer {
     ink.clear();
     this.toneSum.fill(0);
     stains.clear();
+    this.inkPaint.fill(0);
+    this.stainPaint.fill(0);
+    // Most boards use one ink. Then there is nothing to blend, which saves a lot of time.
+    let firstColor = -1;
+    let mixed = false;
+    const noteColor = (color) => {
+      if (firstColor < 0) firstColor = color;
+      else if (color !== firstColor) mixed = true;
+    };
     for (let cy = 0; cy < this.rows; cy++) {
       for (let cx = 0; cx < this.cols; cx++) {
         const i = cy * this.cols + cx;
         const stain = this.stainBase[i] + this.stainFresh[i];
         if (stain > 0.003) {
           stains.fillSquare(null, cx * STAIN_PX, cy * STAIN_PX, STAIN_PX, stain, 0);
+          addPaint(this.stainPaint, i, this.colors[i], stain);
+          noteColor(this.colors[i]);
         }
         if (this.grow[i] === 0 && this.fade[i] === 0) continue;
+        noteColor(this.colors[i]);
+        // A newborn's own color spreads in as it grows, so near the parents the
+        // flowing ink still shows theirs.
+        addPaint(
+          this.inkPaint,
+          i,
+          this.colors[i],
+          this.grow[i] > 0 ? 0.05 + this.grow[i] : this.fade[i],
+        );
         const size = cellPx * (1 + this.jitter[i * 3 + 2] * jitter * 0.05);
         const left = cx * cellPx + (cellPx - size) / 2 + this.jitter[i * 3] * jitter;
         const top = cy * cellPx + (cellPx - size) / 2 + this.jitter[i * 3 + 1] * jitter;
@@ -265,12 +294,21 @@ export class InkLayer {
         }
       }
     }
+    this.inkSampler.useSingleColor(mixed ? -1 : firstColor);
+    this.stainSampler.useSingleColor(mixed ? -1 : firstColor);
+    if (mixed) {
+      // Soften where inks meet, so colors bleed into each other instead of
+      // showing the grid of cells.
+      softenPaint(this.inkPaint, this.cols, this.rows);
+      softenPaint(this.stainPaint, this.cols, this.rows);
+    }
   }
 
   composeInk(mode) {
     const { wobble, fiber, grain } = this.noise;
     const cover = this.inkField.values;
     const data = this.inkField.image.data;
+    const sampler = this.inkSampler;
     for (let i = 0, j = 0; i < cover.length; i++, j += 4) {
       const coverage = cover[i];
       if (coverage < 0.01) {
@@ -286,7 +324,8 @@ export class InkLayer {
       const tone = Math.min(1, this.toneSum[i] / coverage);
       let alpha = Math.max(edge, feather) * (0.62 + 0.38 * tone) * (0.94 + 0.06 * grain[i]);
       alpha = Math.min(1, alpha + rim * 0.18 * tone);
-      setInkPixel(data, j, alpha);
+      if (alpha >= 0.004) sampler.sample(this.inkPaint, i);
+      setInkPixel(data, j, alpha, sampler.color);
     }
     this.inkField.ctx.putImageData(this.inkField.image, 0, 0);
   }
@@ -294,24 +333,134 @@ export class InkLayer {
   composeStains() {
     const stain = this.stainField.values;
     const data = this.stainField.image.data;
+    const sampler = this.stainSampler;
     for (let i = 0, j = 0; i < stain.length; i++, j += 4) {
+      if (stain[i] < 0.004) {
+        data[j + 3] = 0;
+        continue;
+      }
+      sampler.sample(this.stainPaint, i);
       // Uneven absorption gives the stain a mottled, watery look.
-      setInkPixel(data, j, Math.min(1, stain[i]) * (0.6 + 0.3 * this.stainNoise[i]));
+      setInkPixel(data, j, Math.min(1, stain[i]) * (0.6 + 0.3 * this.stainNoise[i]), sampler.color);
     }
     this.stainField.ctx.putImageData(this.stainField.image, 0, 0);
   }
 }
 
-// Dense ink is near-black; thin ink has a cool blue-grey tint.
-function setInkPixel(data, j, alpha) {
+// Writes one pixel of ink in `color` ([r, g, b]). Thin dark ink gets a cool tint.
+function setInkPixel(data, j, alpha, color) {
   if (alpha < 0.004) {
     data[j + 3] = 0;
     return;
   }
-  data[j] = THIN_INK[0] + (DENSE_INK[0] - THIN_INK[0]) * alpha;
-  data[j + 1] = THIN_INK[1] + (DENSE_INK[1] - THIN_INK[1]) * alpha;
-  data[j + 2] = THIN_INK[2] + (DENSE_INK[2] - THIN_INK[2]) * alpha;
+  const [red, green, blue] = color;
+  const tint = (1 - alpha) * (1 - (0.3 * red + 0.59 * green + 0.11 * blue) / 255);
+  data[j] = red + THIN_TINT[0] * tint; // the canvas clamps to 0..255
+  data[j + 1] = green + THIN_TINT[1] * tint;
+  data[j + 2] = blue + THIN_TINT[2] * tint;
   data[j + 3] = alpha * 255;
+}
+
+// Adds a cell's color with the given weight to a paint array (see ColorSampler).
+function addPaint(paint, i, color, weight) {
+  paint[i * 4] = (color >> 16) * weight;
+  paint[i * 4 + 1] = ((color >> 8) & 255) * weight;
+  paint[i * 4 + 2] = (color & 255) * weight;
+  paint[i * 4 + 3] = weight;
+}
+
+function setColor(rgb, color) {
+  rgb[0] = color >> 16;
+  rgb[1] = (color >> 8) & 255;
+  rgb[2] = color & 255;
+}
+
+// A 1-2-1 blur of a paint array (4 values per cell) across and down, wrapping.
+function softenPaint(paint, cols, rows) {
+  const source = paint.slice();
+  const across = (x, y) => (y * cols + ((x + cols) % cols)) * 4;
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const [l, c, r] = [across(x - 1, y), across(x, y), across(x + 1, y)];
+      for (let k = 0; k < 4; k++)
+        paint[c + k] = (source[l + k] + 2 * source[c + k] + source[r + k]) / 4;
+    }
+  }
+  source.set(paint);
+  const down = (x, y) => (((y + rows) % rows) * cols + x) * 4;
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const [u, c, d] = [down(x, y - 1), down(x, y), down(x, y + 1)];
+      for (let k = 0; k < 4; k++)
+        paint[c + k] = (source[u + k] + 2 * source[c + k] + source[d + k]) / 4;
+    }
+  }
+}
+
+// Finds the ink color at a field pixel by blending the colors of the four nearest
+// cells, each by how much ink it has. Neighboring inks mix smoothly this way, without
+// blurring three more color channels at full resolution.
+class ColorSampler {
+  constructor(cols, rows, pixelsPerCell) {
+    this.width = cols * pixelsPerCell;
+    this.color = [0, 0, 0];
+    this.single = false;
+    // Per field column and row: the two nearest cells and how far it is between them.
+    const axis = (cells) => {
+      const near = new Int32Array(cells * pixelsPerCell * 2);
+      const blend = new Float32Array(cells * pixelsPerCell);
+      for (let p = 0; p < blend.length; p++) {
+        const position = (p + 0.5) / pixelsPerCell - 0.5;
+        const first = Math.floor(position);
+        near[p * 2] = (first + cells) % cells;
+        near[p * 2 + 1] = (first + 1) % cells;
+        blend[p] = position - first;
+      }
+      return { near, blend };
+    };
+    this.cols = cols;
+    this.x = axis(cols);
+    this.y = axis(rows);
+  }
+
+  // With one color on the whole board, sample() just keeps it. -1 turns blending on.
+  useSingleColor(color) {
+    this.single = color >= 0;
+    if (this.single) setColor(this.color, color);
+  }
+
+  // Sets this.color for pixel i from `paint`.
+  sample(paint, i) {
+    if (this.single) return;
+    const px = i % this.width;
+    const py = (i - px) / this.width;
+    const fx = this.x.blend[px];
+    const fy = this.y.blend[py];
+    const top = this.y.near[py * 2] * this.cols;
+    const left = this.x.near[px * 2];
+    const bottom = this.y.near[py * 2 + 1] * this.cols;
+    const right = this.x.near[px * 2 + 1];
+    // Bilinear blend of the four corners, written out to avoid allocating per pixel.
+    const a = (top + left) * 4;
+    const b = (top + right) * 4;
+    const c = (bottom + left) * 4;
+    const d = (bottom + right) * 4;
+    const wa = (1 - fx) * (1 - fy);
+    const wb = fx * (1 - fy);
+    const wc = (1 - fx) * fy;
+    const wd = fx * fy;
+    const red = paint[a] * wa + paint[b] * wb + paint[c] * wc + paint[d] * wd;
+    const green = paint[a + 1] * wa + paint[b + 1] * wb + paint[c + 1] * wc + paint[d + 1] * wd;
+    const blue = paint[a + 2] * wa + paint[b + 2] * wb + paint[c + 2] * wc + paint[d + 2] * wd;
+    const weight = paint[a + 3] * wa + paint[b + 3] * wb + paint[c + 3] * wc + paint[d + 3] * wd;
+    if (weight < 1e-4) {
+      setColor(this.color, DEFAULT_INK);
+      return;
+    }
+    this.color[0] = red / weight;
+    this.color[1] = green / weight;
+    this.color[2] = blue / weight;
+  }
 }
 
 // A grid of float values at `pixelsPerCell`, with a canvas to show it.

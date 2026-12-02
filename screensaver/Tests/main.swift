@@ -41,13 +41,25 @@ check(grid(4, 3, alive: []).index(4, 3) == 0, "index wraps overflowing coordinat
 var sprinkled = LifeGrid(cols: 10, rows: 10)
 sprinkled.ages[sprinkled.index(5, 5)] = 7
 var random = FastRandom(seed: 1)
-sprinkled.sprinklePatches(count: 1, size: 3, density: 1, using: &random)
+sprinkled.sprinklePatches(count: 1, size: 3, density: 1, inks: [Inks.red], using: &random)
 let newCells = sprinkled.ages.filter { $0 == 1 }.count
 check(newCells == 9 || newCells == 8, "a full patch brings a 3x3 square to life")
 check(sprinkled.ages[sprinkled.index(5, 5)] == 7, "sprinkling keeps living cells as they are")
+check(
+  sprinkled.ages.indices.allSatisfy { sprinkled.ages[$0] != 1 || sprinkled.colors[$0] == Inks.red },
+  "sprinkled cells get the patch's ink")
+
+var mixing = grid(5, 5, alive: [(1, 2), (2, 2), (3, 2)])
+mixing.colors[mixing.index(1, 2)] = Inks.red
+let mixed = mixing.stepped()
+check(
+  mixed.colors[mixed.index(2, 1)] == mixColors([Inks.red, Inks.black, Inks.black]),
+  "newborn cells mix their parents' inks")
+check(mixed.colors[mixed.index(2, 2)] == Inks.black, "surviving cells keep their ink")
+check(mixColors([0x000000, 0xffffff]) == 0x808080, "mixColors averages each channel")
 
 var seeded = LifeGrid(cols: 100, rows: 100)
-seeded.seedRandom(density: 0.2, using: &random)
+seeded.seedRandom(density: 0.2, ink: Inks.black, using: &random)
 let share = Double(living(seeded).count) / 10000
 check(share > 0.17 && share < 0.23, "seedRandom fills about the requested share")
 

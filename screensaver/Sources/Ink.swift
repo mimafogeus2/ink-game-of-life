@@ -35,8 +35,8 @@ private enum Look {
   static let featherAmount: Float = 0.6
   static let jitter: Float = 2.6  // how far blots stray from their square, in field pixels
 
-  static let thinInk: (Float, Float, Float) = (72, 80, 96)  // thin ink has a cool blue-grey tint
-  static let denseInk: (Float, Float, Float) = (14, 14, 18)
+  // Thin dark ink has a cool blue-grey tint: this much is added where it thins out.
+  static let thinTint: (Float, Float, Float) = (58, 66, 78)
 }
 
 final class InkRenderer {
@@ -55,6 +55,12 @@ final class InkRenderer {
   private let stainField: Field
   private let noise: Paper.FieldNoise
   private let stainNoise: [Float]
+  private var colors: [UInt32]  // each cell's ink color, from LifeGrid
+  // Each cell's color premultiplied by how much ink it has: red, green, blue, weight.
+  private var inkPaint: [Float]
+  private var stainPaint: [Float]
+  private let inkSampler: ColorSampler
+  private let stainSampler: ColorSampler
 
   init(cols: Int, rows: Int, random: inout FastRandom) {
     self.cols = cols
@@ -77,11 +83,18 @@ final class InkRenderer {
     stainNoise =
       Paper.makeFieldNoise(width: stainField.width, height: stainField.height, random: &random)
       .wobble
+    colors = [UInt32](repeating: Inks.black, count: cells)
+    inkPaint = [Float](repeating: 0, count: cells * 4)
+    stainPaint = [Float](repeating: 0, count: cells * 4)
+    inkSampler = ColorSampler(cols: cols, rows: rows, pixelsPerCell: inkPixels)
+    stainSampler = ColorSampler(cols: cols, rows: rows, pixelsPerCell: Look.stainPixelsPerCell)
   }
 
   /// Advances the animations by `dt` seconds and reacts to births and deaths in `ages`.
+  /// `colors` holds each cell's ink color.
   /// `generationSeconds` is the time between generations; births must finish within it.
-  func update(ages: [UInt16], dt: Float, generationSeconds: Float) {
+  func update(ages: [UInt16], colors: [UInt32], dt: Float, generationSeconds: Float) {
+    self.colors = colors
     let birthSeconds = min(Look.birthSeconds, generationSeconds * 0.6)
     let freshFade = exp(-dt / Look.freshStainSeconds)
     let baseFade = dt * Look.stainLevel / Look.stainSeconds
@@ -178,6 +191,14 @@ final class InkRenderer {
     let stray = Look.jitter * Float(cellPx) / Float(Look.pixelsPerCell)
     inkField.clear()
     stainField.clear()
+    inkPaint.withUnsafeMutableBufferPointer { $0.update(repeating: 0) }
+    stainPaint.withUnsafeMutableBufferPointer { $0.update(repeating: 0) }
+    // Most boards use one ink. Then there is nothing to blend, which saves a lot of time.
+    var firstColor: UInt32?
+    var mixed = false
+    func note(_ color: UInt32) {
+      if let firstColor { mixed = mixed || color != firstColor } else { firstColor = color }
+    }
     for cy in 0..<rows {
       for cx in 0..<cols {
         let i = cy * cols + cx
@@ -186,8 +207,14 @@ final class InkRenderer {
           let px = Look.stainPixelsPerCell
           stainField.fillSquare(
             left: Float(cx * px), top: Float(cy * px), size: Float(px), value: stain, tone: 0)
+          addPaint(&stainPaint, i, colors[i], weight: stain)
+          note(colors[i])
         }
         if grow[i] == 0 && fade[i] == 0 { continue }
+        note(colors[i])
+        // A newborn's own color spreads in as it grows, so near the parents the
+        // flowing ink still shows theirs.
+        addPaint(&inkPaint, i, colors[i], weight: grow[i] > 0 ? 0.05 + grow[i] : fade[i])
         let size = Float(cellPx) * (1 + jitter[i * 3 + 2] * stray * 0.05)
         let left = Float(cx * cellPx) + (Float(cellPx) - size) / 2 + jitter[i * 3] * stray
         let top = Float(cy * cellPx) + (Float(cellPx) - size) / 2 + jitter[i * 3 + 1] * stray
@@ -217,6 +244,14 @@ final class InkRenderer {
         }
       }
     }
+    inkSampler.singleColor = mixed ? nil : firstColor
+    stainSampler.singleColor = mixed ? nil : firstColor
+    if mixed {
+      // Soften where inks meet, so colors bleed into each other instead of
+      // showing the grid of cells.
+      softenPaint(&inkPaint, cols: cols, rows: rows)
+      softenPaint(&stainPaint, cols: cols, rows: rows)
+    }
   }
 
   private func composeInk() {
@@ -226,7 +261,7 @@ final class InkRenderer {
     for i in cover.indices {
       let coverage = cover[i]
       if coverage < 0.01 {
-        setInkPixel(pixels, i * 4, alpha: 0)
+        clearPixel(pixels, i * 4)
         continue
       }
       let threshold = Look.threshold + noise.wobble[i] * Look.wobble
@@ -239,33 +274,135 @@ final class InkRenderer {
       let tone = min(1, tones[i] / coverage)
       var alpha = max(edge, feather) * (0.62 + 0.38 * tone) * (0.94 + 0.06 * noise.grain[i])
       alpha = min(1, alpha + rim * 0.18 * tone)
-      setInkPixel(pixels, i * 4, alpha: alpha)
+      setInkPixel(pixels, i * 4, alpha: alpha, color: inkSampler.color(at: i, in: inkPaint))
     }
   }
 
   private func composeStains() {
     let pixels = stainField.bitmap.data!.assumingMemoryBound(to: UInt8.self)
     for (i, stain) in stainField.values.enumerated() {
+      if stain < 0.004 {
+        clearPixel(pixels, i * 4)
+        continue
+      }
       // Uneven absorption gives the stain a mottled, watery look.
-      setInkPixel(pixels, i * 4, alpha: min(1, stain) * (0.6 + 0.3 * stainNoise[i]))
+      setInkPixel(
+        pixels, i * 4, alpha: min(1, stain) * (0.6 + 0.3 * stainNoise[i]),
+        color: stainSampler.color(at: i, in: stainPaint))
     }
   }
 
-  /// Writes one premultiplied RGBA pixel. Dense ink is near-black; thin ink is blue-grey.
-  private func setInkPixel(_ pixels: UnsafeMutablePointer<UInt8>, _ j: Int, alpha: Float) {
-    guard alpha >= 0.004 else {
-      pixels[j] = 0
-      pixels[j + 1] = 0
-      pixels[j + 2] = 0
-      pixels[j + 3] = 0
-      return
-    }
-    let (thinR, thinG, thinB) = Look.thinInk
-    let (denseR, denseG, denseB) = Look.denseInk
-    pixels[j] = UInt8((thinR + (denseR - thinR) * alpha) * alpha)
-    pixels[j + 1] = UInt8((thinG + (denseG - thinG) * alpha) * alpha)
-    pixels[j + 2] = UInt8((thinB + (denseB - thinB) * alpha) * alpha)
+  private func clearPixel(_ pixels: UnsafeMutablePointer<UInt8>, _ j: Int) {
+    pixels[j] = 0
+    pixels[j + 1] = 0
+    pixels[j + 2] = 0
+    pixels[j + 3] = 0
+  }
+
+  /// Writes one premultiplied RGBA pixel of ink in `color`. Thin dark ink gets a cool tint.
+  private func setInkPixel(
+    _ pixels: UnsafeMutablePointer<UInt8>, _ j: Int, alpha: Float,
+    color: @autoclosure () -> (Float, Float, Float)
+  ) {
+    guard alpha >= 0.004 else { return clearPixel(pixels, j) }
+    let (red, green, blue) = color()
+    let tint = (1 - alpha) * (1 - (0.3 * red + 0.59 * green + 0.11 * blue) / 255)
+    let (tintR, tintG, tintB) = Look.thinTint
+    pixels[j] = UInt8(min(255, red + tintR * tint) * alpha)
+    pixels[j + 1] = UInt8(min(255, green + tintG * tint) * alpha)
+    pixels[j + 2] = UInt8(min(255, blue + tintB * tint) * alpha)
     pixels[j + 3] = UInt8(alpha * 255)
+  }
+}
+
+/// Adds a cell's color with the given weight to a paint array (see ColorSampler).
+private func addPaint(_ paint: inout [Float], _ i: Int, _ color: UInt32, weight: Float) {
+  paint[i * 4] = Float(color >> 16) * weight
+  paint[i * 4 + 1] = Float((color >> 8) & 255) * weight
+  paint[i * 4 + 2] = Float(color & 255) * weight
+  paint[i * 4 + 3] = weight
+}
+
+/// A 1-2-1 blur of a paint array (4 values per cell) across and down, wrapping.
+private func softenPaint(_ paint: inout [Float], cols: Int, rows: Int) {
+  var source = paint
+  for y in 0..<rows {
+    for x in 0..<cols {
+      let l = (y * cols + (x - 1 + cols) % cols) * 4
+      let c = (y * cols + x) * 4
+      let r = (y * cols + (x + 1) % cols) * 4
+      for k in 0..<4 { paint[c + k] = (source[l + k] + 2 * source[c + k] + source[r + k]) / 4 }
+    }
+  }
+  source = paint
+  for y in 0..<rows {
+    for x in 0..<cols {
+      let u = (((y - 1 + rows) % rows) * cols + x) * 4
+      let c = (y * cols + x) * 4
+      let d = (((y + 1) % rows) * cols + x) * 4
+      for k in 0..<4 { paint[c + k] = (source[u + k] + 2 * source[c + k] + source[d + k]) / 4 }
+    }
+  }
+}
+
+/// Finds the ink color at a field pixel by blending the colors of the four nearest
+/// cells, each by how much ink it has. Neighboring inks mix smoothly this way, without
+/// blurring three more color channels at full resolution.
+private final class ColorSampler {
+  /// With one color on the whole board, color(at:in:) just returns it.
+  var singleColor: UInt32?
+  private let width: Int
+  private let cols: Int
+  // Per field column and row: the two nearest cells and how far it is between them.
+  private let nearX: [Int]
+  private let blendX: [Float]
+  private let nearY: [Int]
+  private let blendY: [Float]
+
+  init(cols: Int, rows: Int, pixelsPerCell: Int) {
+    width = cols * pixelsPerCell
+    self.cols = cols
+    func axis(_ cells: Int) -> ([Int], [Float]) {
+      var near = [Int](repeating: 0, count: cells * pixelsPerCell * 2)
+      var blend = [Float](repeating: 0, count: cells * pixelsPerCell)
+      for p in blend.indices {
+        let position = (Float(p) + 0.5) / Float(pixelsPerCell) - 0.5
+        let first = Int(position.rounded(.down))
+        near[p * 2] = (first + cells) % cells
+        near[p * 2 + 1] = (first + 1) % cells
+        blend[p] = position - Float(first)
+      }
+      return (near, blend)
+    }
+    (nearX, blendX) = axis(cols)
+    (nearY, blendY) = axis(rows)
+  }
+
+  func color(at i: Int, in paint: [Float]) -> (Float, Float, Float) {
+    if let singleColor { return unpack(singleColor) }
+    let px = i % width
+    let py = i / width
+    let fx = blendX[px]
+    let fy = blendY[py]
+    let top = nearY[py * 2] * cols
+    let bottom = nearY[py * 2 + 1] * cols
+    let left = nearX[px * 2]
+    let right = nearX[px * 2 + 1]
+    // Bilinear blend of the four corners, written out to avoid allocating per pixel.
+    let (a, b, c, d) = (
+      (top + left) * 4, (top + right) * 4, (bottom + left) * 4, (bottom + right) * 4
+    )
+    let (wa, wb, wc, wd) = ((1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy)
+    func blend(_ k: Int) -> Float {
+      paint[a + k] * wa + paint[b + k] * wb + paint[c + k] * wc + paint[d + k] * wd
+    }
+    let (red, green, blue, weight) = (blend(0), blend(1), blend(2), blend(3))
+    guard weight > 1e-4 else { return unpack(Inks.black) }
+    return (red / weight, green / weight, blue / weight)
+  }
+
+  private func unpack(_ color: UInt32) -> (Float, Float, Float) {
+    (Float(color >> 16), Float((color >> 8) & 255), Float(color & 255))
   }
 }
 

@@ -24,6 +24,15 @@ const ICONS = {
     '<path d="M19.6 4.4c-2.8 3.2-5.6 6-8.4 8.6"/><path d="M11.2 13c-2.9-.6-5 1.3-5 3.9 0 1.5-.8 2.4-2.2 2.7 3.6 1.6 8.3.6 8.3-3.6"/>',
 };
 
+// A drop of each ink, outlined so red still shows on the red seal.
+const DROP = "M12 3.6c2.9 4 5.6 7.4 5.6 10.6a5.6 5.6 0 0 1-11.2 0c0-3.2 2.7-6.6 5.6-10.6z";
+for (const [name, fill] of [
+  ["black", "#16161b"],
+  ["red", "#a8261e"],
+]) {
+  ICONS[`ink-${name}`] = `<path d="${DROP}" fill="${fill}" stroke-width="1.8"/>`;
+}
+
 const icon = (name) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 

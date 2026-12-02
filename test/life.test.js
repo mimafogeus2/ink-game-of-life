@@ -1,6 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createGrid, step, resizeGrid, placePattern, PATTERNS, wrapIndex } from "../src/life.js";
+import {
+  createGrid,
+  step,
+  resizeGrid,
+  placePattern,
+  PATTERNS,
+  wrapIndex,
+  mixColors,
+  INKS,
+} from "../src/life.js";
 
 const pattern = (name) => PATTERNS.find((p) => p.name === name);
 const living = (ages) => [...ages.keys()].filter((i) => ages[i] > 0);
@@ -49,6 +58,22 @@ test("surviving cells age and newborn cells start at 1", () => {
   const next = step(blinker, 5, 5);
   assert.equal(next[12], 2); // center survives
   assert.equal(next[7], 1); // born
+});
+
+test("newborn cells mix their parents' ink colors", () => {
+  const ages = createGrid(5, 5);
+  const colors = new Uint32Array(25);
+  placePattern(ages, 5, 5, pattern("Blinker"), 2, 2, { colors, color: INKS.black });
+  colors[11] = INKS.red; // the left end of the horizontal blinker
+  step(ages, 5, 5, colors);
+  // Cell 7 is born above the center, from the red end, the black center and the black end.
+  assert.equal(colors[7], mixColors([INKS.red, INKS.black, INKS.black]));
+  assert.equal(colors[12], INKS.black); // the surviving center keeps its color
+});
+
+test("mixColors averages each channel", () => {
+  assert.equal(mixColors([0x000000, 0xffffff]), 0x808080);
+  assert.equal(mixColors([0xff0000, 0x00ff00, 0x0000ff]), 0x555555);
 });
 
 test("resizeGrid keeps the top-left corner", () => {

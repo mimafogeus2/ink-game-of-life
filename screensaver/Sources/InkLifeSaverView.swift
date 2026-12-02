@@ -3,7 +3,8 @@ import QuartzCore
 import ScreenSaver
 
 /// The Ink Life screen saver: the Game of Life painted in ink, always in loose art
-/// mode, with a few random patches of cells sprinkled on every 150 generations.
+/// mode, with a few random patches of black or red cells sprinkled on every 150
+/// generations. Newborn cells mix their parents' inks.
 @objc(InkLifeSaverView)
 final class InkLifeSaverView: ScreenSaverView {
   private static let generationsPerSecond = 5.0
@@ -89,7 +90,10 @@ final class InkLifeSaverView: ScreenSaverView {
       width: CGFloat(cols) * cellSize, height: CGFloat(rows) * cellSize)
 
     var board = LifeGrid(cols: cols, rows: rows)
-    board.seedRandom(density: 0.18, using: &random)
+    board.seedRandom(density: 0.18, ink: Inks.black, using: &random)
+    // Start with some red too, instead of waiting for the first sprinkle.
+    board.sprinklePatches(
+      count: patchCount(board), size: 10, density: 0.5, inks: [Inks.red], using: &random)
     grid = board
     ink = InkRenderer(cols: cols, rows: rows, random: &random)
     generation = 0
@@ -111,6 +115,10 @@ final class InkLifeSaverView: ScreenSaverView {
     CATransaction.commit()
   }
 
+  private func patchCount(_ board: LifeGrid) -> Int {
+    max(2, board.cols * board.rows / Self.cellsPerPatch)
+  }
+
   override func animateOneFrame() {
     guard var board = grid, let ink else { return }
     let now = CACurrentMediaTime()
@@ -124,13 +132,16 @@ final class InkLifeSaverView: ScreenSaverView {
       board = board.stepped()
       generation += 1
       if generation % Self.sprinkleEveryGenerations == 0 {
-        let patches = max(2, board.cols * board.rows / Self.cellsPerPatch)
-        board.sprinklePatches(count: patches, size: 8, density: 0.35, using: &random)
+        board.sprinklePatches(
+          count: patchCount(board), size: 8, density: 0.35, inks: [Inks.black, Inks.red],
+          using: &random)
       }
       grid = board
     }
 
-    ink.update(ages: board.ages, dt: Float(dt), generationSeconds: Float(generationSeconds))
+    ink.update(
+      ages: board.ages, colors: board.colors, dt: Float(dt),
+      generationSeconds: Float(generationSeconds))
     (stainImage, inkImage) = ink.render()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
