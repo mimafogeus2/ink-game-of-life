@@ -12,23 +12,23 @@ No build step and no runtime dependencies. Any static file server works.
 
 ## Controls
 
-| Action               | Mouse / touch                         | Key         |
-| -------------------- | ------------------------------------- | ----------- |
-| Paint cells          | Left-drag / one-finger drag           |             |
-| Erase cells          | Right-drag or Shift-drag / long-press |             |
-| Play / pause         | Seal                                  | Space       |
-| Step one generation  | Seal                                  | S           |
-| Slower / faster      | Seals                                 | [ / ]       |
-| Scatter random cells | Seal                                  | R           |
-| Clear the paper      | Seal                                  | C           |
-| Place a pattern      | Seal, then click on the paper         | Esc cancels |
-| Ink color            | Seal (black / red)                    | I           |
-| Loose art mode       | Seal                                  | A           |
-| Save board           | Seal                                  | Ctrl/⌘+S    |
-| Saved boards         | Seal                                  |             |
-| Download as PNG      | Seal                                  | P           |
+| Action               | Mouse / touch                         | Key            |
+| -------------------- | ------------------------------------- | -------------- |
+| Paint cells          | Left-drag / one-finger drag           |                |
+| Erase cells          | Right-drag or Shift-drag / long-press |                |
+| Play / pause         | Seal                                  | Space          |
+| Step one generation  | Seal                                  | S              |
+| Slower / faster      | Seals                                 | [ / ]          |
+| Scatter random cells | Seal                                  | R              |
+| Clear the paper      | Seal                                  | C              |
+| Place a pattern      | Seal, then click on the paper         | T, Esc cancels |
+| Ink color            | Seal (black / red)                    | I              |
+| Loose art mode       | Seal                                  | A              |
+| Save board           | Seal                                  | Ctrl/⌘+S       |
+| Saved boards         | Seal                                  | L              |
+| Download as PNG      | Seal                                  | P              |
 
-New cells take the average color of their three parents, so inks mix as the board runs. Controls fade out after 3 seconds without mouse movement. Saved boards live in this browser's localStorage.
+New cells take the average color of their three parents, so inks mix as the board runs. Each seal shows its key in the lower right corner. Controls fade out after 3 seconds without mouse movement. Saved boards live in this browser's localStorage.
 
 ## Screen saver (macOS)
 

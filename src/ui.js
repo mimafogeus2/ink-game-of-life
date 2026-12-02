@@ -33,6 +33,9 @@ for (const [name, fill] of [
   ICONS[`ink-${name}`] = `<path d="${DROP}" fill="${fill}" stroke-width="1.8"/>`;
 }
 
+// Short forms that fit in the corner of a seal.
+const KEY_BADGES = { Space: "␣", "Ctrl+S": "^S" };
+
 const icon = (name) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 
@@ -60,8 +63,17 @@ export function createControls(actions) {
   function setLook(id, iconName, label, key) {
     const button = buttons[id];
     button.innerHTML = icon(iconName);
+    const badge = document.createElement("span");
+    badge.className = "key";
+    badge.setAttribute("aria-hidden", "true");
+    badge.textContent = KEY_BADGES[key] ?? key;
+    button.append(badge);
     button.setAttribute("aria-label", label);
-    button.title = key ? `${label} (${key})` : label;
+    button.setAttribute(
+      "aria-keyshortcuts",
+      key.replace("⌘", "Meta+").replace("Ctrl+", "Control+"),
+    );
+    button.title = `${label} (${key})`;
   }
 
   let idleTimer;

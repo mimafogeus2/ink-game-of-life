@@ -49,10 +49,10 @@ const controls = createControls([
   { id: "faster", icon: "faster", label: "Faster", key: "]", run: () => changeSpeed(1) },
   { id: "random", icon: "random", label: "Scatter random cells", key: "R", run: scatter },
   { id: "clear", icon: "clear", label: "Clear the paper", key: "C", run: clear },
-  { id: "patterns", icon: "patterns", label: "Place a pattern", key: "", run: showPatterns },
+  { id: "patterns", icon: "patterns", label: "Place a pattern", key: "T", run: showPatterns },
   { id: "ink", icon: "ink-black", label: "Ink color: black", key: "I", run: nextInk },
   { id: "art", icon: "brush", label: "Loose art mode", key: "A", run: toggleArt },
-  { id: "saves", icon: "saves", label: "Saved boards", key: "", run: showSaves },
+  { id: "saves", icon: "saves", label: "Saved boards", key: "L", run: showSaves },
   { id: "save", icon: "save", label: "Save board", key: isMac ? "⌘S" : "Ctrl+S", run: save },
   { id: "image", icon: "image", label: "Download as image", key: "P", run: exportImage },
 ]);
@@ -386,6 +386,8 @@ window.addEventListener("keydown", (event) => {
     p: exportImage,
     a: toggleArt,
     i: nextInk,
+    t: showPatterns,
+    l: showSaves,
     Escape: () => {
       state.placing = null;
       controls.closeMenu();

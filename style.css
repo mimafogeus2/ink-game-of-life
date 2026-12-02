@@ -67,6 +67,7 @@ body {
 }
 
 .seal {
+  position: relative;
   pointer-events: auto;
   width: 42px;
   height: 42px;
@@ -87,6 +88,22 @@ body {
   transition:
     transform 0.15s ease,
     background 0.15s ease;
+}
+
+/* The keyboard shortcut, in the lower right corner of the seal. */
+.seal .key {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  min-width: 15px;
+  padding: 2px 3px;
+  border-radius: 3px;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px rgba(22, 22, 27, 0.25);
+  font-size: 11px;
+  font-weight: bold;
+  line-height: 1;
+  color: var(--ink);
 }
 
 .seal svg {
