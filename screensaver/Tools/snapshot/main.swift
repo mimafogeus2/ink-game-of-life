@@ -1,6 +1,6 @@
 // Development tool: runs the screen saver in a window for a few seconds, prints
 // timings, and saves a composited picture.
-// Run with: ./build.sh snapshot [seconds] [paper name]
+// Run with: ./build.sh snapshot [seconds] [paper name] [points per cell]
 import AppKit
 import ImageIO
 import UniformTypeIdentifiers
@@ -19,12 +19,17 @@ window.orderFrontRegardless()
 
 let setupStart = CACurrentMediaTime()
 view.startAnimation()
-// The paper is random; restart until it is the one asked for.
-if CommandLine.arguments.count > 3 {
-  while view.paperSet.name != CommandLine.arguments[3] {
-    view.stopAnimation()
-    view.startAnimation()
-  }
+// The paper and zoom are random; restart until they are the ones asked for.
+// An empty paper name means any paper.
+let wantedPaper =
+  CommandLine.arguments.count > 3 && !CommandLine.arguments[3].isEmpty
+  ? CommandLine.arguments[3] : nil
+let wantedCell = CommandLine.arguments.count > 4 ? Double(CommandLine.arguments[4]) : nil
+while (wantedPaper.map { $0 != view.paperSet.name } ?? false)
+  || (wantedCell.map { $0 != Double(view.cellSize) } ?? false)
+{
+  view.stopAnimation()
+  view.startAnimation()
 }
 print(String(format: "setup: %.0f ms", (CACurrentMediaTime() - setupStart) * 1000))
 

@@ -15,6 +15,8 @@ private enum Look {
   static let pixelsPerCell = 10
   static let largeBoardPixelsPerCell = 8
   static let largeBoardCells = 12000
+  static let hugeBoardPixelsPerCell = 6
+  static let hugeBoardCells = 15000
   static let stainPixelsPerCell = 4
 
   static let birthSeconds: Float = 0.3  // shortened at high speeds, see update()
@@ -79,7 +81,10 @@ final class InkRenderer {
     flowX = [Float](repeating: 0, count: cells)
     flowY = [Float](repeating: 0, count: cells)
     jitter = (0..<cells * 3).map { _ in random.unit() * 2 - 1 }
-    let inkPixels = cells > Look.largeBoardCells ? Look.largeBoardPixelsPerCell : Look.pixelsPerCell
+    let inkPixels =
+      cells > Look.hugeBoardCells
+      ? Look.hugeBoardPixelsPerCell
+      : cells > Look.largeBoardCells ? Look.largeBoardPixelsPerCell : Look.pixelsPerCell
     inkField = Field(cols: cols, rows: rows, pixelsPerCell: inkPixels, withTones: true)
     stainField = Field(
       cols: cols, rows: rows, pixelsPerCell: Look.stainPixelsPerCell, withTones: false)

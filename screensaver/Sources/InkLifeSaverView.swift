@@ -3,7 +3,7 @@ import QuartzCore
 import ScreenSaver
 
 /// The Ink Life screen saver: the Game of Life painted in ink, always in loose art
-/// mode, on a random paper each time it starts, with a few random patches of the
+/// mode, on a random paper and at a random zoom each time it starts, with a few random patches of the
 /// paper's two inks sprinkled on every 150 generations. Newborn cells mix their
 /// parents' inks.
 @objc(InkLifeSaverView)
@@ -19,6 +19,7 @@ final class InkLifeSaverView: ScreenSaverView {
   private(set) var boardRect = CGRect.zero
   private(set) var pixelScale: CGFloat = 1
   private(set) var paperSet = Paper.sets[0]
+  private(set) var cellSize: CGFloat = 14
 
   private var grid: LifeGrid?
   private var ink: InkRenderer?
@@ -79,7 +80,10 @@ final class InkLifeSaverView: ScreenSaverView {
   private func setUpBoard() {
     guard let rootLayer = layer, bounds.width > 0, bounds.height > 0 else { return }
     pixelScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-    let cellSize: CGFloat = isPreview ? 6 : 14
+    // A random zoom each time, like the web version's board sizes (24, 14 and 8 points
+    // per cell). The small preview in System Settings is scaled down to match.
+    let zoom: CGFloat = [24, 14, 8].randomElement()!
+    cellSize = isPreview ? zoom * 6 / 14 : zoom
     let cols = max(8, Int(bounds.width / cellSize))
     let rows = max(8, Int(bounds.height / cellSize))
     boardRect = CGRect(

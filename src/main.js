@@ -14,7 +14,12 @@ import { createPaperCanvas, PAPERS, recolor } from "./paper.js";
 import { createControls } from "./ui.js";
 import { encodeBoard, decodeBoard, listSaves, addSave, deleteSave } from "./storage.js";
 
-const CELL = 14; // screen pixels per cell
+// Screen pixels per cell. Smaller cells fit more of them: a larger board.
+const BOARD_SIZES = [
+  { name: "small", cell: 24 },
+  { name: "medium", cell: 14 },
+  { name: "large", cell: 8 },
+];
 const SPEEDS = [1, 2, 3, 5, 8, 12, 20]; // generations per second
 const CLEAR_SECONDS = 1.5;
 const LONG_PRESS_MS = 450;
@@ -29,6 +34,7 @@ const state = {
   colors: new Uint32Array(0), // each cell's ink color, see life.js
   paper: 0, // index into PAPERS
   ink: 0, // index into the paper's inks, for painting, scattering and patterns
+  size: 1, // index into BOARD_SIZES
   generation: 0,
   running: true,
   speedIndex: 3,
@@ -52,6 +58,7 @@ const controls = createControls([
   { id: "patterns", icon: "patterns", label: "Place a pattern", key: "T", run: showPatterns },
   { id: "ink", icon: "ink-0-0", label: "Ink color: black", key: "I", run: nextInk },
   { id: "paper", icon: "paper", label: "Paper: Rice paper", key: "K", run: nextPaper },
+  { id: "size", icon: "size", label: "Board size: medium", key: "B", run: nextSize },
   { id: "art", icon: "brush", label: "Loose art mode", key: "A", run: toggleArt },
   { id: "saves", icon: "saves", label: "Saved boards", key: "L", run: showSaves },
   { id: "save", icon: "save", label: "Save board", key: isMac ? "⌘S" : "Ctrl+S", run: save },
@@ -70,10 +77,11 @@ function layout() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   paper = createPaperCanvas(canvas.width, canvas.height, PAPERS[state.paper]);
 
-  const cols = Math.max(8, Math.floor(width / CELL));
-  const rows = Math.max(8, Math.floor(height / CELL));
-  offsetX = Math.floor((width - cols * CELL) / 2);
-  offsetY = Math.floor((height - rows * CELL) / 2);
+  const cell = BOARD_SIZES[state.size].cell;
+  const cols = Math.max(8, Math.floor(width / cell));
+  const rows = Math.max(8, Math.floor(height / cell));
+  offsetX = Math.floor((width - cols * cell) / 2);
+  offsetY = Math.floor((height - rows * cell) / 2);
   if (cols === state.cols && rows === state.rows) return;
   state.ages = resizeGrid(state.ages, state.cols, state.rows, cols, rows);
   state.colors = resizeGrid(state.colors, state.cols, state.rows, cols, rows);
@@ -152,6 +160,15 @@ function usePaper() {
   document.documentElement.classList.toggle("dark-paper", Boolean(set.dark));
   showInk();
   controls.setLook("paper", "paper", `Paper: ${set.name}`, "K");
+}
+
+// Changes the cell size. The board keeps its center; cells beyond the new edges are lost.
+function nextSize() {
+  state.size = (state.size + 1) % BOARD_SIZES.length;
+  layout();
+  const { name } = BOARD_SIZES[state.size];
+  controls.setLook("size", "size", `Board size: ${name}`, "B");
+  controls.toast(`${name[0].toUpperCase()}${name.slice(1)} board`);
 }
 
 function scatter() {
@@ -313,8 +330,8 @@ function drawSignatureSeal(target, width, height, scale) {
 
 function cellAt(event) {
   return {
-    x: Math.floor((event.clientX - offsetX) / CELL),
-    y: Math.floor((event.clientY - offsetY) / CELL),
+    x: Math.floor((event.clientX - offsetX) / BOARD_SIZES[state.size].cell),
+    y: Math.floor((event.clientY - offsetY) / BOARD_SIZES[state.size].cell),
   };
 }
 
@@ -416,6 +433,7 @@ window.addEventListener("keydown", (event) => {
     a: toggleArt,
     i: nextInk,
     k: nextPaper,
+    b: nextSize,
     t: showPatterns,
     l: showSaves,
     Escape: () => {
@@ -453,7 +471,8 @@ function frame(now) {
   const width = window.innerWidth;
   const height = window.innerHeight;
   ctx.drawImage(paper, 0, 0, width, height);
-  ink.draw(ctx, offsetX, offsetY, state.cols * CELL, state.rows * CELL);
+  const cell = BOARD_SIZES[state.size].cell;
+  ink.draw(ctx, offsetX, offsetY, state.cols * cell, state.rows * cell);
   if (state.placing && state.hover) drawPatternGhost();
 
   controls.setStatus(`Generation ${state.generation} · ${SPEEDS[state.speedIndex]}/s`);
@@ -461,12 +480,13 @@ function frame(now) {
 }
 
 function drawPatternGhost() {
+  const cell = BOARD_SIZES[state.size].cell;
   ctx.fillStyle = PAPERS[state.paper].dark ? "rgba(240, 225, 190, 0.25)" : "rgba(30, 34, 44, 0.22)";
   for (const [dx, dy] of patternCells(state.placing)) {
     const x = (((state.hover.x + dx) % state.cols) + state.cols) % state.cols;
     const y = (((state.hover.y + dy) % state.rows) + state.rows) % state.rows;
     ctx.beginPath();
-    ctx.roundRect(offsetX + x * CELL + 1, offsetY + y * CELL + 1, CELL - 2, CELL - 2, 3);
+    ctx.roundRect(offsetX + x * cell + 1, offsetY + y * cell + 1, cell - 2, cell - 2, 3);
     ctx.fill();
   }
 }

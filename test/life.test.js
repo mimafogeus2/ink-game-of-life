@@ -76,9 +76,15 @@ test("mixColors averages each channel", () => {
   assert.equal(mixColors([0xff0000, 0x00ff00, 0x0000ff]), 0x555555);
 });
 
-test("resizeGrid keeps the top-left corner", () => {
-  const grid = Uint16Array.from([1, 2, 3, 4, 5, 6]); // 3x2
-  assert.deepEqual([...resizeGrid(grid, 3, 2, 2, 3)], [1, 2, 4, 5, 0, 0]);
+test("resizeGrid keeps the grid centered", () => {
+  const grid = Uint16Array.from([1, 2, 3, 4]); // 2x2
+  const grown = resizeGrid(grid, 2, 2, 4, 4);
+  assert.deepEqual([...grown], [0, 0, 0, 0, 0, 1, 2, 0, 0, 3, 4, 0, 0, 0, 0, 0]);
+  assert.deepEqual([...resizeGrid(grown, 4, 4, 2, 2)], [1, 2, 3, 4]);
+  // An odd difference: grows on the right and bottom, and crops back the same way.
+  const odd = resizeGrid(grid, 2, 2, 3, 3);
+  assert.deepEqual([...odd], [1, 2, 0, 3, 4, 0, 0, 0, 0]);
+  assert.deepEqual([...resizeGrid(odd, 3, 3, 2, 2)], [1, 2, 3, 4]);
 });
 
 test("wrapIndex wraps negative and overflowing coordinates", () => {

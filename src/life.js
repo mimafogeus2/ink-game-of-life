@@ -64,11 +64,14 @@ export function mixColors(colors) {
 }
 
 // Copies a grid of any typed array into a new size, keeping the top-left corner.
+// Keeps the grid centered: it grows or is cropped equally on each side.
 export function resizeGrid(values, cols, rows, newCols, newRows) {
   const resized = new values.constructor(newCols * newRows);
-  for (let y = 0; y < Math.min(rows, newRows); y++) {
-    for (let x = 0; x < Math.min(cols, newCols); x++) {
-      resized[y * newCols + x] = values[y * cols + x];
+  const dx = Math.trunc((newCols - cols) / 2);
+  const dy = Math.trunc((newRows - rows) / 2);
+  for (let y = Math.max(0, -dy); y < Math.min(rows, newRows - dy); y++) {
+    for (let x = Math.max(0, -dx); x < Math.min(cols, newCols - dx); x++) {
+      resized[(y + dy) * newCols + x + dx] = values[y * cols + x];
     }
   }
   return resized;
